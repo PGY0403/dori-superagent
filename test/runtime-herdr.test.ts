@@ -233,6 +233,7 @@ describe("herdr replies", () => {
       rootPid: 100,
       shellInFront: false,
       foreground: [{ name: "omo", argv: ["omo"], pid: 101 }],
+      foregroundExact: true,
     });
     const titled = recorder((a) =>
       ok(a[1] === "get" ? { pane: { agent: "omo", agent_status: "idle", title: "fix-login", cwd: "/w" } } : {}),

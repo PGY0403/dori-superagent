@@ -23,6 +23,7 @@ export async function runMigrate(d: Deps, a: Args): Promise<number> {
   const cwdArg = one(a, "cwd");
   if (cwdArg !== undefined && cwdArg.trim() === "") throw new Refusal("--cwd needs a non-empty directory");
   const space = one(a, "space");
+  if (space !== undefined && space.trim() === "") throw new Refusal("--space needs a non-empty name");
   const requireModel = one(a, "require-model");
   if (requireModel !== undefined && requireModel.trim() === "")
     throw new Refusal("--require-model needs a non-empty model string");

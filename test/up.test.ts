@@ -101,6 +101,13 @@ describe("dori up", () => {
     expect(sends[0]).toStartWith("omo --append-system-prompt ");
   });
 
+  test("a blank space is refused before any session opens", async () => {
+    const w = new World();
+    const d = w.deps({ runtime: "hc" });
+    await expect(up(d, "/w", "  ")).rejects.toThrow(/non-empty name/);
+    expect(w.hc.calls).toHaveLength(0);
+  });
+
   test("hc: --space labels all four role terminals", async () => {
     const w = new World();
     const d = w.deps({ runtime: "hc" });

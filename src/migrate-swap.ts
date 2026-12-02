@@ -37,10 +37,9 @@ async function verify(d: Deps, ref: SessionRef, opts: MigrateOpts): Promise<stri
       if (opts.requireModel === undefined || model.value === opts.requireModel) return undefined;
     }
     if (d.now() >= deadline) {
-      const lastProbe = await rt.probe(ref);
-      if (opts.requireModel !== undefined && (lastProbe.status === "idle" || lastProbe.status === "working")) {
-        const last = agentModel(lastProbe);
-        return `model ${opts.requireModel} is not the replacement's effective --model (${last.why || `saw: ${last.value}`})`;
+      if (opts.requireModel !== undefined && (probe.status === "idle" || probe.status === "working")) {
+        if (model.value === opts.requireModel) return undefined;
+        return `model ${opts.requireModel} is not the replacement's effective --model (${model.why || `saw: ${model.value}`})`;
       }
       return `never reached idle or working within 3 min (last: ${probe.status})`;
     }

@@ -163,6 +163,36 @@ describe("dori migrate: placement and model gates", () => {
     expect(run).toContain("space=총괄");
   });
 
+  test("a retry with a journaled model rolls back on a mismatched model", async () => {
+    const { w, d, lines, opts, state } = rolesWorld();
+    writeJournal(d.store.root, {
+      name: "lead",
+      kind: "role",
+      phase: "hold",
+      from: href("w1:p1"),
+      to: "hc",
+      at: 1,
+      cwd: "/neutral",
+      space: "총괄",
+      requireModel: "gpt-6.2-sol:high",
+    });
+    state.onSleep = () => {
+      const t = w.hc.terminals.get("t1");
+      if (t) t.foreground = { name: "omo", argv: ["omo", "--model", "other"], pid: 1 };
+    };
+    expect(await migrate(d, { role: "lead" }, opts())).toBe(3);
+    expect(lines[0]).toContain("saw: other");
+    expect(refText(d.store.roles().lead!)).toBe("w1:p1");
+  });
+
+  test("a blank --space is refused before any session opens", async () => {
+    const { w, d } = rolesWorld();
+    await expect(
+      runMigrate(d, parse(["migrate", "--role", "lead", "--cwd", "/neutral", "--space", "  ", "--dry-run"])),
+    ).rejects.toThrow(/non-empty name/);
+    expect(w.hc.terminals.size).toBe(0);
+  });
+
   test("an empty --cwd is refused before it can resolve to the caller's directory", async () => {
     const { w, d } = rolesWorld();
     await expect(

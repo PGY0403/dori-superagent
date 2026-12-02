@@ -55,6 +55,7 @@ export function parseProbe(terminal: unknown): Probe {
     ...(cwd === undefined ? {} : { cwd }),
     shellInFront,
     ...(foreground === undefined ? {} : { foreground }),
+    ...(foreground === undefined ? {} : { foregroundExact: true }),
   };
 }
 
@@ -80,7 +81,7 @@ async function withOsForeground(exec: Exec, parsed: Probe): Promise<Probe> {
   const group = await foregroundGroup(exec, rootPid);
   if (group === undefined || interactiveShellInFront(group.processes) || !namesAgent(group.processes, agent))
     return parsed;
-  return { ...parsed, pgid: group.pgid, shellInFront: false, foreground: group.processes };
+  return { ...parsed, pgid: group.pgid, shellInFront: false, foreground: group.processes, foregroundExact: false };
 }
 
 /**

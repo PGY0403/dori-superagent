@@ -17,6 +17,7 @@ export async function startLane(
   opts: { cwd?: string; group?: string; space?: string } = {},
 ): Promise<Lane> {
   if (!KEY_RE.test(key)) throw new Refusal(`lane key must match ${KEY_RE}`);
+  if (opts.space !== undefined && opts.space.trim() === "") throw new Refusal("--space needs a non-empty name");
   const reserved = reservedKey(key);
   if (reserved) throw new Refusal(reserved);
   const existing = d.store.lane(key);

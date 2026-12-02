@@ -124,6 +124,6 @@ export async function probe(cli: HerdrCli, paneId: string, screenCheck = true, o
     ...(title !== undefined ? { title } : {}),
     ...(cwd !== undefined ? { cwd } : {}),
     shellInFront: front.shell,
-    ...(front.processes ? { foreground: front.processes } : {}),
+    ...(front.processes ? { foreground: front.processes, foregroundExact: true } : {}),
   };
 }

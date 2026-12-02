@@ -6,17 +6,27 @@ const proc = (name: string, argv: string[]) => ({ name, argv });
 const probe = (foreground: Probe["foreground"], agent: string | undefined = "omo"): Probe => ({
   status: "idle",
   shellInFront: false,
+  foregroundExact: true,
   ...(agent === undefined ? {} : { agent }),
   ...(foreground === undefined ? {} : { foreground }),
 });
 
 describe("agent model gate", () => {
   test("the model option is read before the prompt, after known value flags", () => {
-    expect(modelBeforePrompt(["omo", "--model", "m:high", "prompt"])).toBe("m:high");
-    expect(modelBeforePrompt(["omo", "--thinking", "high", "--model", "m:high", "--append-system-prompt", "p"])).toBe(
-      "m:high",
-    );
-    expect(modelBeforePrompt(["omo", "--model=m:high", "prompt"])).toBe("m:high");
+    expect(modelBeforePrompt(["omo", "--model", "m:high", "prompt"])).toEqual({ value: "m:high", why: "" });
+    expect(
+      modelBeforePrompt(["omo", "--thinking", "high", "--model", "m:high", "--append-system-prompt", "p"]),
+    ).toEqual({ value: "m:high", why: "" });
+    expect(modelBeforePrompt(["omo", "--model=m:high", "prompt"])).toEqual({ value: "m:high", why: "" });
+  });
+
+  test("conflicting --model flags and a model after -- are refused", () => {
+    expect(modelBeforePrompt(["omo", "--model", "a", "--model", "b", "prompt"])).toEqual({
+      why: "conflicting --model",
+    });
+    expect(modelBeforePrompt(["omo", "--model", "a", "--model", "a", "prompt"])).toEqual({ value: "a", why: "" });
+    expect(modelBeforePrompt(["omo", "--", "--model", "a"])).toEqual({ why: "no --model before the prompt" });
+    expect(modelBeforePrompt(["omo", "--model", "a", "--", "--model", "b"])).toEqual({ value: "a", why: "" });
   });
 
   test("a helper process's --model cannot satisfy the gate", () => {
@@ -37,15 +47,18 @@ describe("agent model gate", () => {
     expect(agentModel(p)).toEqual({ why: "no --model before the prompt" });
   });
 
+  test("a foreground without preserved boundaries is refused", () => {
+    const p = { ...probe([proc("omo", ["omo", "--model", "m"])]), foregroundExact: false };
+    expect(agentModel(p)).toEqual({ why: "foreground argv not exact" });
+  });
+
   test("multiple agent processes and an unknown agent both fail closed", () => {
     expect(agentModel(probe([proc("omo", ["omo", "--model", "a"]), proc("omo", ["omo", "--model", "b"])]))).toEqual({
       why: "agent process ambiguous",
     });
     expect(
-      agentModel({ status: "idle", shellInFront: false, foreground: [proc("omo", ["omo", "--model", "a"])] }),
-    ).toEqual({
-      why: "agent unknown",
-    });
+      agentModel({ status: "idle", shellInFront: false, foregroundExact: true, foreground: [proc("omo", ["omo"])] }),
+    ).toEqual({ why: "agent unknown" });
     expect(agentModel(probe([proc("bash", ["bash"])]))).toEqual({ why: "agent process not found" });
   });
 

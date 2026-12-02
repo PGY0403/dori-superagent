@@ -207,6 +207,7 @@ export async function migrate(d: Deps, t: Target, opts: MigrateOpts): Promise<nu
   const chosen = [t.lane !== undefined, t.role !== undefined, t.all === true].filter(Boolean).length;
   if (chosen !== 1) throw new Refusal(`give exactly one of --lane K, --role R or --all\n\n${USAGE}`);
   if (opts.cwd !== undefined && opts.cwd.trim() === "") throw new Refusal("--cwd needs a non-empty directory");
+  if (opts.space !== undefined && opts.space.trim() === "") throw new Refusal("--space needs a non-empty name");
   if (
     (t.lane !== undefined || t.all === true) &&
     (opts.cwd !== undefined || opts.space !== undefined || opts.requireModel !== undefined)

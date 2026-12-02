@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { shq } from "./delivery.ts";
 import { promptsDir, type Deps } from "./harness.ts";
 import { leadAgentCommand } from "./lead-command.ts";
+import { Refusal } from "./refusal.ts";
 import { refText } from "./refs.ts";
 import { groupId } from "./runtime/group.ts";
 import { openSession, type SessionRef } from "./runtime/types.ts";
@@ -23,6 +24,7 @@ function renderPrompt(d: Deps, name: string): string {
  * this home's group.
  */
 export async function up(d: Deps, cwd: string, space?: string): Promise<void> {
+  if (space !== undefined && space.trim() === "") throw new Refusal("--space needs a non-empty name");
   const rt = d.runtimes.default;
   const env = { DORI_HOME: d.store.root };
   const inSpace = space === undefined ? {} : { space };

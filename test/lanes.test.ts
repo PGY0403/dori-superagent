@@ -106,6 +106,7 @@ describe("startLane group fallback", () => {
     const run = w.hc.calls.find((args) => args[0] === "run")!;
     expect(run).toContain("space=총괄");
     expect(d.store.lane("common")?.space).toBe("총괄");
+    await expect(startLane(d, "blank-space", brief, { space: "  " })).rejects.toThrow(/non-empty name/);
   });
 
   test("an hc lane gets this home's group label, never the caller's herdr workspace id", async () => {

@@ -209,6 +209,7 @@ describe("probe", () => {
       cwd: "/h",
       shellInFront: true,
       foreground: [{ name: "bash", argv: ["/bin/bash"], pid: 11 }],
+      foregroundExact: true,
     });
   });
 });

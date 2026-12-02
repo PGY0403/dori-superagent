@@ -28,6 +28,8 @@ export type Probe = {
   readonly cwd?: string;
   readonly shellInFront: boolean;
   readonly foreground?: readonly ForegroundProcess[];
+  /** True only when the foreground argv has preserved argument boundaries (runtime JSON); a ps text fallback is not exact. */
+  readonly foregroundExact?: boolean;
   /** The agent's goal status read from the agent itself (omo-host: `active`, `paused`, ..., `none`); undefined = read the screen. */
   readonly goal?: string;
 };
