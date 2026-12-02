@@ -51,6 +51,9 @@ describe("agent model gate", () => {
     expect(modelBeforePrompt(["omo", "--thinking", "low", "--thinking", "high", "--model", "m:high"])).toEqual({
       why: "conflicting --thinking",
     });
+    expect(modelBeforePrompt(["omo", "--thinking", "high", "--thinking", "high", "--model", "m:high"])).toEqual({
+      why: "repeated --thinking",
+    });
     expect(modelBeforePrompt(["omo", "--model", "m:high", "--provider"])).toEqual({
       why: "--provider without a value",
     });

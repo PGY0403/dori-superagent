@@ -9,8 +9,14 @@ import type { Role } from "./store-types.ts";
 
 const KINDS: readonly RuntimeKind[] = ["herdr", "hc"];
 const ROLE_NAMES: readonly Role[] = ["lead", "duty", "duty-loop", "hourly-loop"];
+const VALUE_FLAGS = ["to", "lane", "role", "cwd", "space", "require-model", "wait-minutes"] as const;
+const KNOWN_FLAGS = new Set([...VALUE_FLAGS, "all", "dry-run", "resume", "help"]);
 
 export async function runMigrate(d: Deps, a: Args): Promise<number> {
+  rejectFlagValues(a, VALUE_FLAGS);
+  const unknown = [...a.flags.keys()].find((f) => !KNOWN_FLAGS.has(f));
+  if (unknown !== undefined) throw new Refusal(`unknown migrate option --${unknown}`);
+  if (a.pos.length > 1) throw new Refusal(`unexpected argument ${a.pos[1]}`);
   const to = (one(a, "to") ?? d.choice().kind) as RuntimeKind;
   if (!KINDS.includes(to)) throw new Refusal("--to must be herdr or hc");
   const role = one(a, "role") as Role | undefined;
@@ -20,7 +26,6 @@ export async function runMigrate(d: Deps, a: Args): Promise<number> {
   if (!(Number.isFinite(wait) && wait >= 0)) throw new Refusal("--wait-minutes must be a number of minutes, 0 or more");
   const lane = one(a, "lane");
   if (lane !== undefined) need(lane, "--lane key");
-  rejectFlagValues(a, ["cwd", "space", "require-model"]);
   const cwdArg = one(a, "cwd");
   const space = one(a, "space");
   const requireModel = one(a, "require-model");

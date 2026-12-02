@@ -36,7 +36,7 @@ export function modelBeforePrompt(argv: readonly string[]): ModelArg {
     if (a === "--thinking") {
       const v = flagValue(argv, i);
       if (v === undefined) return { why: "--thinking without a value" };
-      if (thinking !== undefined && thinking !== v) return { why: "conflicting --thinking" };
+      if (thinking !== undefined) return { why: thinking === v ? "repeated --thinking" : "conflicting --thinking" };
       thinking = v;
       i++;
       continue;

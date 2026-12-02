@@ -122,15 +122,19 @@ export const parseRef: (text: string) => SessionRef | undefined = (text) => {
 };
 export const formatRef: (ref: SessionRef) => string = (ref) => `${ref.runtime}:${ref.id}`;
 /**
- * create + start in one call (the root harness path). A start that fails closes the session create just made (scope
- * "session"), so no idle shell is left behind, and rethrows the start error; a close that fails too is one stderr line.
+ * create + start in one call (the root harness path). `onCreated` runs as soon as the session exists, before its first
+ * command starts, so a failed start still leaves a journaled reference. A start that fails closes the session create
+ * just made (scope "session"), so no idle shell is left behind, and rethrows the start error; a close that fails too is
+ * one stderr line.
  */
-export const openSession: (rt: SessionRuntime, spec: CreateSpec, command: string) => Promise<SessionRef> = async (
-  rt,
-  spec,
-  command,
-) => {
+export const openSession: (
+  rt: SessionRuntime,
+  spec: CreateSpec,
+  command: string,
+  onCreated?: (ref: SessionRef) => void,
+) => Promise<SessionRef> = async (rt, spec, command, onCreated) => {
   const ref = await rt.create(spec);
+  onCreated?.(ref);
   try {
     await rt.start(ref, command);
   } catch (e) {

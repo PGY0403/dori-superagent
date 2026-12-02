@@ -90,7 +90,7 @@ export async function create(exec: Exec, spec: CreateSpec, shell: string): Promi
 
 /** Types the command into the session's shell: a shell reports no status, so there is no `--if` gate. */
 export async function start(exec: Exec, id: string, command: string): Promise<void> {
-  await hcCall(exec, ["send", id, "--", command]);
+  await hcCall(exec, ["send", id, "--", command], { redact: command });
 }
 
 /** This core's live terminals, all of them or those labelled `dori.group=<group>`. */

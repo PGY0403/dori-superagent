@@ -148,4 +148,13 @@ describe("hcCall", () => {
     expect(err.argv).toEqual(["--json", "send", "t1", "--", "<text>"]);
     expect(err.message).not.toContain("secret text");
   });
+
+  test("a failed start redacts the launch command", async () => {
+    const { fake, rt } = rig({ t1: terminal() });
+    fake.knobs.sendError = "unavailable";
+    const command = "omo --model m --append-system-prompt SECRET-LAUNCH";
+    const err = (await rt.start(T1, command).catch((e: unknown) => e)) as HcError;
+    expect(err.message).not.toContain("SECRET-LAUNCH");
+    expect(err.argv).toEqual(["--json", "send", "t1", "--", "<text>"]);
+  });
 });

@@ -20,4 +20,24 @@ describe("dori migrate CLI values", () => {
     expect(() => rejectFlagValues(parse(["up", "--space", "--dry-run"]), ["space"])).toThrow(/looks like a flag/);
     expect(w.hc.terminals.size).toBe(0);
   });
+
+  test("a flag swallowed as another option's value is refused before anything opens", async () => {
+    const { w, d } = rolesWorld();
+    await expect(
+      runMigrate(
+        d,
+        parse(["migrate", "--role", "lead", "--wait-minutes", "--require-model", "wanted", "--wait-minutes", "10"]),
+      ),
+    ).rejects.toThrow(/looks like a flag/);
+    expect(w.hc.terminals.size).toBe(0);
+  });
+
+  test("unknown options and stray arguments are refused", async () => {
+    const { w, d } = rolesWorld();
+    await expect(runMigrate(d, parse(["migrate", "--role", "lead", "--bogus", "x"]))).rejects.toThrow(
+      /unknown migrate option/,
+    );
+    await expect(runMigrate(d, parse(["migrate", "--role", "lead", "extra"]))).rejects.toThrow(/unexpected argument/);
+    expect(w.hc.terminals.size).toBe(0);
+  });
 });
