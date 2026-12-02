@@ -31,7 +31,7 @@ export const USAGE = `dori - a proactive multi-session harness on herdr or hc + 
                [--cwd DIR --space NAME]        hand sessions over to another runtime; MIGRATED, SKIP, DEFERRED,
                [--require-model MODEL]         or MIGRATE_ROLLBACK (exit 3) per session
                                               (--cwd/--space move one --role, also within one runtime;
-                                               --require-model fails the switch unless the argv carries it)
+                                               --require-model fails the switch unless the agent's effective --model is it)
   dori status
 
 --text may be omitted to read the message from stdin.

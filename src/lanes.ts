@@ -61,6 +61,7 @@ export async function startLane(
     tabId: ref.container ?? "",
     brief: briefPath,
     cwd,
+    ...(opts.space === undefined ? {} : { space: opts.space }),
     status: "working",
     createdAt: now,
     lastActivityAt: now,

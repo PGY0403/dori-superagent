@@ -83,6 +83,24 @@ describe("dori up", () => {
     expect(sends[1]).not.toContain("gpt-6.2-sol");
   });
 
+  test("a blank DORI_LEAD_AGENT_CMD keeps the shared command", async () => {
+    const w = new World();
+    const d = w.deps({ runtime: "hc" });
+    const old = process.env["DORI_LEAD_AGENT_CMD"];
+    process.env["DORI_LEAD_AGENT_CMD"] = "\t ";
+    try {
+      await captureIo(async () => {
+        await up(d, "/w");
+        return 0;
+      });
+    } finally {
+      if (old === undefined) delete process.env["DORI_LEAD_AGENT_CMD"];
+      else process.env["DORI_LEAD_AGENT_CMD"] = old;
+    }
+    const sends = w.hc.calls.filter((c) => c[0] === "send").map((c) => c.at(-1)!);
+    expect(sends[0]).toStartWith("omo --append-system-prompt ");
+  });
+
   test("hc: --space labels all four role terminals", async () => {
     const w = new World();
     const d = w.deps({ runtime: "hc" });

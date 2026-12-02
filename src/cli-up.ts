@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { shq } from "./delivery.ts";
 import { promptsDir, type Deps } from "./harness.ts";
+import { leadAgentCommand } from "./lead-command.ts";
 import { refText } from "./refs.ts";
 import { groupId } from "./runtime/group.ts";
 import { openSession, type SessionRef } from "./runtime/types.ts";
@@ -25,8 +26,7 @@ export async function up(d: Deps, cwd: string, space?: string): Promise<void> {
   const rt = d.runtimes.default;
   const env = { DORI_HOME: d.store.root };
   const inSpace = space === undefined ? {} : { space };
-  // Opt-in: a lead launched with its own pinned command (model/thinking), never Duty.
-  const leadCmd = process.env["DORI_LEAD_AGENT_CMD"] ?? d.agentCmd;
+  const leadCmd = leadAgentCommand(d.agentCmd);
   const agent = (name: string, cmd = d.agentCmd) => `${cmd} --append-system-prompt ${shq(renderPrompt(d, name))}`;
   // herdr ignores the group of a workspace-root session and reports the new workspace as the lead ref's group.
   const lead = await openSession(

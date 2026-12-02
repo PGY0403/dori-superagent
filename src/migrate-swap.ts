@@ -1,4 +1,5 @@
 import type { Deps } from "./harness.ts";
+import { agentModel } from "./migrate-model.ts";
 import { POLL_MS, type MigrateOpts, type Subject } from "./migrate-capture.ts";
 import { drainForward, moveBack, moveInbox } from "./migrate-inbox.ts";
 import { refText } from "./refs.ts";
@@ -24,37 +25,24 @@ async function open(d: Deps, s: Subject, j: MigrateJournal, command: string): Pr
   return next;
 }
 
-function verifyResult(foreground: readonly { argv: readonly string[] }[] | undefined): string | undefined {
-  for (const f of foreground ?? []) {
-    for (let i = 0; i < f.argv.length; i++) {
-      const a = f.argv[i];
-      if (a === undefined) continue;
-      if (a === "--model") return f.argv[i + 1];
-      if (a.startsWith("--model=")) return a.slice("--model=".length);
-    }
-  }
-  return undefined;
-}
-
 /** Step (5): the new session's probe reaches idle or working within VERIFY_MS, polled every POLL_MS. When a model is
- * required, its exact string must also be the foreground's --model value before the switch; otherwise it rolls back. */
+ * required, the agent process's effective --model must equal it before the switch; otherwise the migration rolls back. */
 async function verify(d: Deps, ref: SessionRef, opts: MigrateOpts): Promise<string | undefined> {
   const rt = d.runtimes.for(ref);
   const deadline = d.now() + VERIFY_MS;
   for (;;) {
-    const { status, foreground } = await rt.probe(ref);
-    const seen = verifyResult(foreground);
-    if (status === "idle" || status === "working") {
-      if (opts.requireModel === undefined || seen === opts.requireModel) return undefined;
+    const probe = await rt.probe(ref);
+    const model = agentModel(probe);
+    if (probe.status === "idle" || probe.status === "working") {
+      if (opts.requireModel === undefined || model.value === opts.requireModel) return undefined;
     }
     if (d.now() >= deadline) {
-      if (opts.requireModel !== undefined) {
-        const probe = await rt.probe(ref);
-        const saw = verifyResult(probe.foreground) ?? "none";
-        if (probe.status === "idle" || probe.status === "working")
-          return `model ${opts.requireModel} is not the replacement's effective --model (saw: ${saw})`;
+      const lastProbe = await rt.probe(ref);
+      if (opts.requireModel !== undefined && (lastProbe.status === "idle" || lastProbe.status === "working")) {
+        const last = agentModel(lastProbe);
+        return `model ${opts.requireModel} is not the replacement's effective --model (${last.why || `saw: ${last.value}`})`;
       }
-      return `never reached idle or working within 3 min (last: ${status})`;
+      return `never reached idle or working within 3 min (last: ${probe.status})`;
     }
     await opts.sleep(POLL_MS);
   }
