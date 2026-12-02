@@ -49,6 +49,8 @@ export function createArgv(spec: CreateSpec, shell: string, name: string | undef
     `dori.role=${spec.role}`,
     `dori.name=${spec.name}`,
     ...(spec.role === "lane" ? [`dori.lane=${spec.name}`] : []),
+    // Doriterm groups a terminal by this label; without it the app falls back to the space whose folder holds the cwd.
+    ...(spec.space === undefined ? [] : [`space=${spec.space}`]),
   ];
   return [
     "run",

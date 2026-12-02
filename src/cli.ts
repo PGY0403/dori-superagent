@@ -59,7 +59,7 @@ export async function main(argv: readonly string[], d: Deps = defaultDeps()): Pr
       const cwd = resolve(one(a, "cwd") ?? process.cwd());
       // Checked before the first session opens: all four sessions would start in it.
       if (!statSync(cwd, { throwIfNoEntry: false })?.isDirectory()) throw new Refusal(`no directory ${cwd}`);
-      await up(d, cwd);
+      await up(d, cwd, one(a, "space"));
       return 0;
     }
     case "role": {
@@ -77,9 +77,11 @@ export async function main(argv: readonly string[], d: Deps = defaultDeps()): Pr
     case "start": {
       const cwd = one(a, "cwd");
       const workspace = one(a, "workspace");
+      const space = one(a, "space");
       const lane = await startLane(d, need(x, "lane key"), need(one(a, "brief"), "--brief"), {
         ...(cwd !== undefined ? { cwd } : {}),
         ...(workspace !== undefined ? { group: workspace } : {}),
+        ...(space !== undefined ? { space } : {}),
       });
       console.log(`STARTED ${lane.key} pane=${refText(lane.sessionRef)} brief=${lane.brief}`);
       return 0;

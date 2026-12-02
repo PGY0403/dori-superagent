@@ -100,6 +100,13 @@ describe("startLane group fallback", () => {
     expect(tab.argv).toContain("--workspace");
   });
 
+  test("a lane opened with a space carries the Doriterm space label", async () => {
+    const { w, d, brief } = setup({ runtime: "hc" });
+    await startLane(d, "common", brief, { space: "총괄" });
+    const run = w.hc.calls.find((args) => args[0] === "run")!;
+    expect(run).toContain("space=총괄");
+  });
+
   test("an hc lane gets this home's group label, never the caller's herdr workspace id", async () => {
     const { w, d, brief } = setup({ runtime: "hc" });
     await withEnv({ ...clear, HERDR_PANE_ID: "w9:p9", HERDR_WORKSPACE_ID: "w9" }, async () => {

@@ -52,6 +52,8 @@ export type CreateSpec = {
   readonly role: SessionRole;
   readonly container: "workspace-root" | "tab" | "split-below";
   readonly group?: string;
+  /** Doriterm space name (hc: the `space=` label); runtimes without spaces ignore it. */
+  readonly space?: string;
   readonly near?: SessionRef;
   /** The agent's model, for runtimes in AGENT_SESSION_KINDS; a terminal runtime gets it in the start command instead. */
   readonly model?: string;

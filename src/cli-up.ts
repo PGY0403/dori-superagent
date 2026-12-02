@@ -21,35 +21,47 @@ function renderPrompt(d: Deps, name: string): string {
  * lead is a new workspace's root pane, duty a tab in it, the loops splits below duty. hc: four terminals labelled with
  * this home's group.
  */
-export async function up(d: Deps, cwd: string): Promise<void> {
+export async function up(d: Deps, cwd: string, space?: string): Promise<void> {
   const rt = d.runtimes.default;
   const env = { DORI_HOME: d.store.root };
-  const agent = (name: string) => `${d.agentCmd} --append-system-prompt ${shq(renderPrompt(d, name))}`;
+  const inSpace = space === undefined ? {} : { space };
+  // Opt-in: a lead launched with its own pinned command (model/thinking), never Duty.
+  const leadCmd = process.env["DORI_LEAD_AGENT_CMD"] ?? d.agentCmd;
+  const agent = (name: string, cmd = d.agentCmd) => `${cmd} --append-system-prompt ${shq(renderPrompt(d, name))}`;
   // herdr ignores the group of a workspace-root session and reports the new workspace as the lead ref's group.
   const lead = await openSession(
     rt,
-    { name: "dori", role: "lead", container: "workspace-root", cwd, env: {}, group: groupId(d.store.root) },
-    agent("lead.md"),
+    { name: "dori", role: "lead", container: "workspace-root", cwd, env: {}, group: groupId(d.store.root), ...inSpace },
+    agent("lead.md", leadCmd),
   );
   d.store.setRole("lead", lead);
   const group = lead.group;
   const inGroup = group === undefined ? {} : { group };
   const duty = await openSession(
     rt,
-    { name: "duty", role: "duty", container: "tab", cwd, env, ...inGroup },
+    { name: "duty", role: "duty", container: "tab", cwd, env, ...inGroup, ...inSpace },
     agent("duty.md"),
   );
   d.store.setRole("duty", duty);
   const loop = await openSession(
     rt,
-    { name: "duty-loop", role: "duty-loop", container: "split-below", near: duty, cwd, env, ...inGroup },
+    { name: "duty-loop", role: "duty-loop", container: "split-below", near: duty, cwd, env, ...inGroup, ...inSpace },
     `${d.doriCmd} duty --interval 60`,
   );
   d.store.setRole("duty-loop", loop);
   const hourlyEnv = rt.kind === "herdr" && group !== undefined ? { ...env, HERDR_WORKSPACE_ID: group } : env;
   const hourly = await openSession(
     rt,
-    { name: "hourly-loop", role: "hourly-loop", container: "split-below", near: loop, cwd, env: hourlyEnv, ...inGroup },
+    {
+      name: "hourly-loop",
+      role: "hourly-loop",
+      container: "split-below",
+      near: loop,
+      cwd,
+      env: hourlyEnv,
+      ...inGroup,
+      ...inSpace,
+    },
     `${d.doriCmd} loop`,
   );
   d.store.setRole("hourly-loop", hourly);

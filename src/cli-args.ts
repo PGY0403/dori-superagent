@@ -2,9 +2,9 @@ import { Refusal } from "./refusal.ts";
 
 export const USAGE = `dori - a proactive multi-session harness on herdr or hc + omo
 
-  dori up [--cwd DIR]                         open lead, duty, duty loop and hourly loop sessions
+  dori up [--cwd DIR] [--space NAME]           open lead, duty, duty loop and hourly loop sessions
   dori role <lead|duty> [REF]                 register a session (w1:p3, herdr:w1:p3, hc:t7) as lead or duty (default: this one)
-  dori start <key> --brief FILE [--cwd DIR]   open a lane: new tab, omo session, brief + lane rules
+  dori start <key> --brief FILE [--cwd DIR] [--space NAME]   open a lane: new tab, omo session, brief + lane rules
   dori report <key> --text T [--status working|waiting]
   dori ready <key> --text T --evidence LINK [--evidence LINK ...]
   dori send <lead|duty|key|pane> --text T     deliver now, or queue until the pane's agent is idle
@@ -27,8 +27,11 @@ export const USAGE = `dori - a proactive multi-session harness on herdr or hc + 
                                               (refused while workflow status cannot be verified)
   dori done <key>                             lead closes a READY lane
   dori migrate [--to hc|herdr] (--lane K | --role lead|duty|duty-loop|hourly-loop | --all) [--dry-run]
-               [--wait-minutes N] [--resume]  hand sessions over to another runtime; MIGRATED, SKIP, DEFERRED,
-                                              or MIGRATE_ROLLBACK (exit 3) per session
+               [--wait-minutes N] [--resume]
+               [--cwd DIR --space NAME]        hand sessions over to another runtime; MIGRATED, SKIP, DEFERRED,
+               [--require-model MODEL]         or MIGRATE_ROLLBACK (exit 3) per session
+                                              (--cwd/--space move one --role, also within one runtime;
+                                               --require-model fails the switch unless the argv carries it)
   dori status
 
 --text may be omitted to read the message from stdin.

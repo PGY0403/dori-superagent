@@ -10,6 +10,11 @@ export type MigrateOpts = {
   readonly dryRun: boolean;
   readonly waitMinutes: number;
   readonly resume: boolean;
+  /** Role migrations only: where the replacement runs and which Doriterm space it joins. */
+  readonly cwd?: string;
+  readonly space?: string;
+  /** Fail and roll back unless the replacement's foreground argv carries exactly this model string. */
+  readonly requireModel?: string;
   readonly sleep: (ms: number) => Promise<void>;
   readonly log: (line: string) => void;
 };

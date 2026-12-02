@@ -24,14 +24,27 @@ async function open(d: Deps, s: Subject, j: MigrateJournal, command: string): Pr
   return next;
 }
 
-/** Step (5): the new session's probe reaches idle or working within VERIFY_MS, polled every POLL_MS. */
+/** Step (5): the new session's probe reaches idle or working within VERIFY_MS, polled every POLL_MS. When a model is
+ * required, its exact string must also be in the foreground argv before the switch; otherwise the migration rolls back. */
 async function verify(d: Deps, ref: SessionRef, opts: MigrateOpts): Promise<string | undefined> {
   const rt = d.runtimes.for(ref);
   const deadline = d.now() + VERIFY_MS;
   for (;;) {
-    const { status } = await rt.probe(ref);
-    if (status === "idle" || status === "working") return undefined;
-    if (d.now() >= deadline) return `never reached idle or working within 3 min (last: ${status})`;
+    const { status, foreground } = await rt.probe(ref);
+    if (status === "idle" || status === "working") {
+      if (opts.requireModel === undefined) return undefined;
+      const argv = (foreground ?? []).flatMap((f) => f.argv);
+      if (argv.includes(opts.requireModel)) return undefined;
+    }
+    if (d.now() >= deadline) {
+      if (opts.requireModel !== undefined) {
+        const probe = await rt.probe(ref);
+        const argv = (probe.foreground ?? []).flatMap((f) => f.argv).join(" ");
+        if (probe.status === "idle" || probe.status === "working")
+          return `model ${opts.requireModel} not in foreground argv (saw: ${argv || "none"})`;
+      }
+      return `never reached idle or working within 3 min (last: ${status})`;
+    }
     await opts.sleep(POLL_MS);
   }
 }
@@ -84,7 +97,15 @@ export async function swapLoop(d: Deps, role: Role, j: MigrateJournal, cwd: stri
     if (closeFirst) await closeQuietly(d, j.from);
     const rt = runtimeOf(d, j.to);
     const group = await targetGroup(d, rt, cwd);
-    const spec = { name: role, role, container: "tab", cwd, env: { DORI_HOME: d.store.root }, group } as const;
+    const spec = {
+      name: role,
+      role,
+      container: "tab",
+      cwd,
+      env: { DORI_HOME: d.store.root },
+      group,
+      ...(opts.space === undefined ? {} : { space: opts.space }),
+    } as const;
     j = { ...j, phase: "opened", newRef: await openSession(rt, spec, command) };
     writeJournal(d.store.root, j);
   }

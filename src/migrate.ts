@@ -1,5 +1,5 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { readFileSync, statSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { need, one, USAGE, type Args } from "./cli-args.ts";
 import { shq } from "./delivery.ts";
 import { prompt, promptsDir, type Deps } from "./harness.ts";
@@ -53,8 +53,11 @@ function laneSubject(d: Deps, key: string): Subject {
   };
 }
 
-function roleSubject(d: Deps, role: Role, from: SessionRef): Subject {
+function roleSubject(d: Deps, role: Role, from: SessionRef, opts: MigrateOpts): Subject {
   const name = role === "lead" ? "lead.md" : "duty.md";
+  const cwd = opts.cwd ?? process.cwd();
+  // Opt-in per-lead command (e.g. --model ...:high); Duty and every other role keep the shared command.
+  const cmd = role === "lead" ? (process.env["DORI_LEAD_AGENT_CMD"] ?? d.agentCmd) : d.agentCmd;
   return {
     name: role,
     kind: "role",
@@ -66,11 +69,12 @@ function roleSubject(d: Deps, role: Role, from: SessionRef): Subject {
       name: role === "lead" ? "dori" : "duty",
       role,
       container: "tab",
-      cwd: process.cwd(),
+      cwd,
       env: role === "lead" ? {} : { DORI_HOME: d.store.root },
       ...(group === undefined ? {} : { group }),
+      ...(opts.space === undefined ? {} : { space: opts.space }),
     }),
-    command: (brief) => `${d.agentCmd} --append-system-prompt ${shq(brief)}`,
+    command: (brief) => `${cmd} --append-system-prompt ${shq(brief)}`,
     setHold: () => {},
     switchTo: (ref) => d.store.setRole(role, ref),
   };
@@ -113,7 +117,8 @@ async function migrateName(d: Deps, name: string, from: SessionRef, opts: Migrat
   const j = readJournal(d.store.root, name);
   if (j !== undefined && j.to !== opts.to)
     throw new Refusal(`a migration of ${name} is in progress toward ${j.to}; finish it with --to ${j.to}`);
-  if (j === undefined && from.runtime === opts.to) {
+  // A same-runtime move is still a move when it changes the directory or the Doriterm space.
+  if (j === undefined && from.runtime === opts.to && opts.cwd === undefined && opts.space === undefined) {
     opts.log(`SKIP ${name} already on ${opts.to}`);
     return 0;
   }
@@ -126,7 +131,7 @@ async function migrateName(d: Deps, name: string, from: SessionRef, opts: Migrat
   if (!release) throw new Refusal(`another dori migrate of ${name} is running`);
   try {
     if (LOOP_ROLES.includes(name as Role))
-      return await swapLoop(d, name as Role, j ?? fresh(d, name, from, opts), process.cwd(), opts);
+      return await swapLoop(d, name as Role, j ?? fresh(d, name, from, opts), opts.cwd ?? process.cwd(), opts);
     return await agentSession(d, sub(), j, opts);
   } finally {
     release();
@@ -166,7 +171,7 @@ export async function migrate(d: Deps, t: Target, opts: MigrateOpts): Promise<nu
       if (t.all) continue;
       throw new Refusal(`no ${role} session registered`);
     }
-    code = Math.max(code, await migrateName(d, role, ref, opts, () => roleSubject(d, role, ref)));
+    code = Math.max(code, await migrateName(d, role, ref, opts, () => roleSubject(d, role, ref, opts)));
   }
   return code;
 }
@@ -184,6 +189,16 @@ export async function runMigrate(d: Deps, a: Args): Promise<number> {
   if (!(Number.isFinite(wait) && wait >= 0)) throw new Refusal("--wait-minutes must be a number of minutes, 0 or more");
   const lane = one(a, "lane");
   if (lane !== undefined) need(lane, "--lane key");
+  const cwdArg = one(a, "cwd");
+  const space = one(a, "space");
+  if ((cwdArg !== undefined || space !== undefined) && (role === undefined || one(a, "all") === "true"))
+    throw new Refusal("--cwd/--space move one role: pass --role and no --all");
+  const cwd = cwdArg === undefined ? undefined : resolve(cwdArg);
+  if (cwd !== undefined && !statSync(cwd, { throwIfNoEntry: false })?.isDirectory())
+    throw new Refusal(`no directory ${cwd}`);
+  const requireModel = one(a, "require-model");
+  if (requireModel !== undefined && requireModel.trim() === "")
+    throw new Refusal("--require-model needs a non-empty model string");
   return migrate(
     d,
     { ...(lane === undefined ? {} : { lane }), ...(role === undefined ? {} : { role }), all: one(a, "all") === "true" },
@@ -192,6 +207,9 @@ export async function runMigrate(d: Deps, a: Args): Promise<number> {
       dryRun: one(a, "dry-run") === "true",
       waitMinutes: wait,
       resume: one(a, "resume") === "true",
+      ...(cwd === undefined ? {} : { cwd }),
+      ...(space === undefined ? {} : { space }),
+      ...(requireModel === undefined ? {} : { requireModel }),
       sleep: Bun.sleep,
       log: console.log,
     },

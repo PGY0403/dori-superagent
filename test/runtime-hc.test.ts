@@ -64,6 +64,15 @@ describe("create / start / createGroup", () => {
     ]);
   });
 
+  test("a space label comes after the dori labels; a spec without one keeps the argv unchanged", async () => {
+    const { fake, rt } = rig({}, SH);
+    await rt.create({ ...lane, space: "총괄" });
+    const argv = fake.calls[1]!;
+    const at = argv.indexOf("space=총괄");
+    expect(at).toBeGreaterThan(argv.indexOf("dori.lane=Lane K"));
+    expect(argv[at - 1]).toBe("--label");
+  });
+
   test("start sends the command into the shell with no status gate", async () => {
     const { fake, rt } = rig({ t1: terminal({ status: null, reported: false }) });
     await rt.start(T1, "omo --x 'a b'");

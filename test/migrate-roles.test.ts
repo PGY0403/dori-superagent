@@ -6,6 +6,7 @@ import { migrate } from "../src/migrate.ts";
 import { refText } from "../src/refs.ts";
 import { readJournal, writeJournal } from "../src/store-journal.ts";
 import { href } from "./fake.ts";
+import { terminal } from "./fake-hc.ts";
 import { migrateWorld, OLD } from "./migrate-setup.ts";
 
 /** migrateWorld plus duty (w1:p2), the duty loop (w1:p4) and the hourly loop (w1:p5), all on herdr. */
@@ -56,6 +57,53 @@ describe("dori migrate: roles and loops", () => {
     const brief = start.split(" ").at(-1)!.replaceAll("'", "");
     expect(readFileSync(brief, "utf8")).toContain("## Handoff");
     expect(d.store.queued({ runtime: "hc", id: "t1" }).map((m) => m.text)).toEqual(["[REPORT k] hi"]);
+  });
+
+  test("--cwd/--space move a role within one runtime instead of SKIP", async () => {
+    const { w, d, lines, opts } = rolesWorld();
+    w.hc.terminals.set("t9", terminal({ cwd: "/home/aip/projects/KST" }));
+    d.store.setRole("lead", { runtime: "hc", id: "t9" });
+    expect(await migrate(d, { role: "lead" }, opts({ cwd: "/home/aip/spaces/general", space: "총괄" }))).toBe(0);
+    expect(lines).toEqual(["MIGRATED lead hc:t9 -> hc:t1"]);
+    expect(refText(d.store.roles().lead!)).toBe("hc:t1");
+    const run = w.hc.calls.find((args) => args[0] === "run")!;
+    expect(run).toContain("/home/aip/spaces/general");
+    expect(run).toContain("space=총괄");
+  });
+
+  test("DORI_LEAD_AGENT_CMD pins a migrated lead only; Duty keeps the shared command", async () => {
+    const { w, d, opts } = rolesWorld();
+    const old = process.env["DORI_LEAD_AGENT_CMD"];
+    process.env["DORI_LEAD_AGENT_CMD"] = "omo --model chatgpt-subscription/gpt-6.2-sol:high";
+    try {
+      expect(await migrate(d, { role: "lead" }, opts())).toBe(0);
+      expect(w.hc.sent[0]!.text).toStartWith(
+        "omo --model chatgpt-subscription/gpt-6.2-sol:high --append-system-prompt ",
+      );
+      expect(await migrate(d, { role: "duty" }, opts())).toBe(0);
+      expect(w.hc.sent[1]!.text).toStartWith("omo --append-system-prompt ");
+      expect(w.hc.sent[1]!.text).not.toContain("gpt-6.2-sol");
+    } finally {
+      if (old === undefined) delete process.env["DORI_LEAD_AGENT_CMD"];
+      else process.env["DORI_LEAD_AGENT_CMD"] = old;
+    }
+  });
+
+  test("--require-model rolls back when the new argv lacks it, and switches when it carries it", async () => {
+    const miss = rolesWorld();
+    expect(await migrate(miss.d, { role: "lead" }, miss.opts({ requireModel: "gpt-6.2-sol:high" }))).toBe(3);
+    expect(miss.lines[0]).toStartWith("MIGRATE_ROLLBACK lead hc:t1 model gpt-6.2-sol:high not in foreground argv");
+    expect(refText(miss.d.store.roles().lead!)).toBe("w1:p1");
+    expect(miss.w.hc.terminals.size).toBe(0);
+
+    const hit = rolesWorld();
+    hit.state.onSleep = () => {
+      const t = hit.w.hc.terminals.get("t1");
+      if (t) t.foreground = { name: "omo", argv: ["omo", "--model", "gpt-6.2-sol:high"], pid: 4242 };
+    };
+    expect(await migrate(hit.d, { role: "lead" }, hit.opts({ requireModel: "gpt-6.2-sol:high" }))).toBe(0);
+    expect(hit.lines).toEqual(["MIGRATED lead w1:p1 -> hc:t1"]);
+    expect(refText(hit.d.store.roles().lead!)).toBe("hc:t1");
   });
 
   test("--all: lanes first, then lead and duty, the loops last", async () => {
