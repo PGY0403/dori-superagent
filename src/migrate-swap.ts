@@ -24,24 +24,35 @@ async function open(d: Deps, s: Subject, j: MigrateJournal, command: string): Pr
   return next;
 }
 
+function verifyResult(foreground: readonly { argv: readonly string[] }[] | undefined): string | undefined {
+  for (const f of foreground ?? []) {
+    for (let i = 0; i < f.argv.length; i++) {
+      const a = f.argv[i];
+      if (a === undefined) continue;
+      if (a === "--model") return f.argv[i + 1];
+      if (a.startsWith("--model=")) return a.slice("--model=".length);
+    }
+  }
+  return undefined;
+}
+
 /** Step (5): the new session's probe reaches idle or working within VERIFY_MS, polled every POLL_MS. When a model is
- * required, its exact string must also be in the foreground argv before the switch; otherwise the migration rolls back. */
+ * required, its exact string must also be the foreground's --model value before the switch; otherwise it rolls back. */
 async function verify(d: Deps, ref: SessionRef, opts: MigrateOpts): Promise<string | undefined> {
   const rt = d.runtimes.for(ref);
   const deadline = d.now() + VERIFY_MS;
   for (;;) {
     const { status, foreground } = await rt.probe(ref);
+    const seen = verifyResult(foreground);
     if (status === "idle" || status === "working") {
-      if (opts.requireModel === undefined) return undefined;
-      const argv = (foreground ?? []).flatMap((f) => f.argv);
-      if (argv.includes(opts.requireModel)) return undefined;
+      if (opts.requireModel === undefined || seen === opts.requireModel) return undefined;
     }
     if (d.now() >= deadline) {
       if (opts.requireModel !== undefined) {
         const probe = await rt.probe(ref);
-        const argv = (probe.foreground ?? []).flatMap((f) => f.argv).join(" ");
+        const saw = verifyResult(probe.foreground) ?? "none";
         if (probe.status === "idle" || probe.status === "working")
-          return `model ${opts.requireModel} not in foreground argv (saw: ${argv || "none"})`;
+          return `model ${opts.requireModel} is not the replacement's effective --model (saw: ${saw})`;
       }
       return `never reached idle or working within 3 min (last: ${status})`;
     }

@@ -91,8 +91,12 @@ describe("dori migrate: roles and loops", () => {
 
   test("--require-model rolls back when the new argv lacks it, and switches when it carries it", async () => {
     const miss = rolesWorld();
-    expect(await migrate(miss.d, { role: "lead" }, miss.opts({ requireModel: "gpt-6.2-sol:high" }))).toBe(3);
-    expect(miss.lines[0]).toStartWith("MIGRATE_ROLLBACK lead hc:t1 model gpt-6.2-sol:high not in foreground argv");
+    expect(
+      await migrate(miss.d, { role: "lead" }, miss.opts({ cwd: "/neutral", requireModel: "gpt-6.2-sol:high" })),
+    ).toBe(3);
+    expect(miss.lines[0]).toStartWith(
+      "MIGRATE_ROLLBACK lead hc:t1 model gpt-6.2-sol:high is not the replacement's effective --model (saw: none)",
+    );
     expect(refText(miss.d.store.roles().lead!)).toBe("w1:p1");
     expect(miss.w.hc.terminals.size).toBe(0);
 
@@ -101,9 +105,85 @@ describe("dori migrate: roles and loops", () => {
       const t = hit.w.hc.terminals.get("t1");
       if (t) t.foreground = { name: "omo", argv: ["omo", "--model", "gpt-6.2-sol:high"], pid: 4242 };
     };
-    expect(await migrate(hit.d, { role: "lead" }, hit.opts({ requireModel: "gpt-6.2-sol:high" }))).toBe(0);
+    expect(
+      await migrate(hit.d, { role: "lead" }, hit.opts({ cwd: "/neutral", requireModel: "gpt-6.2-sol:high" })),
+    ).toBe(0);
     expect(hit.lines).toEqual(["MIGRATED lead w1:p1 -> hc:t1"]);
     expect(refText(hit.d.store.roles().lead!)).toBe("hc:t1");
+  });
+
+  test("--require-model checks the --model option only and never prints the rest of the argv", async () => {
+    const { w, d, lines, opts, state } = rolesWorld();
+    state.onSleep = () => {
+      const t = w.hc.terminals.get("t1");
+      if (t)
+        t.foreground = {
+          name: "omo",
+          argv: ["omo", "--append-system-prompt", "SECRET-PROMPT gpt-6.2-sol:high", "--model", "other"],
+          pid: 1,
+        };
+    };
+    expect(await migrate(d, { role: "lead" }, opts({ cwd: "/neutral", requireModel: "gpt-6.2-sol:high" }))).toBe(3);
+    expect(lines[0]).toContain("saw: other");
+    expect(lines[0]).not.toContain("SECRET-PROMPT");
+  });
+
+  test("exactly one target is required; placement/model flags cannot ride along with a lane or --all", async () => {
+    const { w, d, opts } = rolesWorld();
+    await expect(migrate(d, { lane: "k", role: "lead" }, opts())).rejects.toThrow(/exactly one of --lane/);
+    await expect(migrate(d, { lane: "k" }, opts({ cwd: "/neutral", space: "총괄" }))).rejects.toThrow(
+      /apply to --role only/,
+    );
+    await expect(migrate(d, { all: true }, opts({ cwd: "/neutral" }))).rejects.toThrow(/apply to --role only/);
+    expect(w.hc.terminals.size).toBe(0);
+  });
+
+  test("--space and --require-model need an explicit --cwd; loops have no agent to verify", async () => {
+    const { d, opts } = rolesWorld();
+    await expect(migrate(d, { role: "lead" }, opts({ space: "총괄" }))).rejects.toThrow(/need --cwd/);
+    await expect(migrate(d, { role: "lead" }, opts({ requireModel: "m:high" }))).rejects.toThrow(/need --cwd/);
+    await expect(migrate(d, { role: "duty-loop" }, opts({ cwd: "/neutral", requireModel: "m:high" }))).rejects.toThrow(
+      /needs an agent role/,
+    );
+  });
+
+  test("a retry reuses the journal's cwd/space/model and refuses conflicting flags", async () => {
+    const conflict = rolesWorld();
+    writeJournal(conflict.d.store.root, {
+      name: "lead",
+      kind: "role",
+      phase: "hold",
+      from: href("w1:p1"),
+      to: "hc",
+      at: 1,
+      cwd: "/neutral",
+      space: "총괄",
+      requireModel: "gpt-6.2-sol:high",
+    });
+    await expect(migrate(conflict.d, { role: "lead" }, conflict.opts({ cwd: "/elsewhere" }))).rejects.toThrow(
+      /in progress with --cwd \/neutral/,
+    );
+
+    const resumed = rolesWorld();
+    writeJournal(resumed.d.store.root, {
+      name: "lead",
+      kind: "role",
+      phase: "hold",
+      from: href("w1:p1"),
+      to: "hc",
+      at: 1,
+      cwd: "/neutral",
+      space: "총괄",
+      requireModel: "gpt-6.2-sol:high",
+    });
+    resumed.state.onSleep = () => {
+      const t = resumed.w.hc.terminals.get("t1");
+      if (t) t.foreground = { name: "omo", argv: ["omo", "--model", "gpt-6.2-sol:high"], pid: 1 };
+    };
+    expect(await migrate(resumed.d, { role: "lead" }, resumed.opts())).toBe(0);
+    const run = resumed.w.hc.calls.find((args) => args[0] === "run")!;
+    expect(run).toContain("/neutral");
+    expect(run).toContain("space=총괄");
   });
 
   test("--all: lanes first, then lead and duty, the loops last", async () => {

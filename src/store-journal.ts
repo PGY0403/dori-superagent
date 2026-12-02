@@ -18,6 +18,10 @@ export type MigrateJournal = {
   readonly newRef?: SessionRef;
   readonly at: number;
   readonly briefPath?: string;
+  /** Placement/verification requested at the first run, reused by a retry. */
+  readonly cwd?: string;
+  readonly space?: string;
+  readonly requireModel?: string;
 };
 
 const dir = (root: string): string => join(root, "migrate");

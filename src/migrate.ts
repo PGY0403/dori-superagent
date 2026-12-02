@@ -95,7 +95,17 @@ async function agentSession(d: Deps, s: Subject, j: MigrateJournal | undefined, 
   let resume: string | undefined;
   if (j === undefined) {
     if (opts.resume) resume = await resumeCommand(d, s);
-    j = { name: s.name, kind: s.kind, phase: "hold", from: s.from, to: opts.to, at: d.now() };
+    j = {
+      name: s.name,
+      kind: s.kind,
+      phase: "hold",
+      from: s.from,
+      to: opts.to,
+      at: d.now(),
+      ...(opts.cwd === undefined ? {} : { cwd: opts.cwd }),
+      ...(opts.space === undefined ? {} : { space: opts.space }),
+      ...(opts.requireModel === undefined ? {} : { requireModel: opts.requireModel }),
+    };
     if (!createJournal(d.store.root, j)) throw new Refusal(`another dori migrate of ${s.name} is running`);
     s.setHold(true);
   }
@@ -113,33 +123,74 @@ async function agentSession(d: Deps, s: Subject, j: MigrateJournal | undefined, 
   return swapAgent(d, s, j, resume ?? s.command(j.briefPath ?? ""), opts);
 }
 
-async function migrateName(d: Deps, name: string, from: SessionRef, opts: MigrateOpts, sub: () => Subject) {
+async function migrateName(
+  d: Deps,
+  name: string,
+  from: SessionRef,
+  opts: MigrateOpts,
+  sub: (opts: MigrateOpts) => Subject,
+) {
   const j = readJournal(d.store.root, name);
   if (j !== undefined && j.to !== opts.to)
     throw new Refusal(`a migration of ${name} is in progress toward ${j.to}; finish it with --to ${j.to}`);
-  // A same-runtime move is still a move when it changes the directory or the Doriterm space.
-  if (j === undefined && from.runtime === opts.to && opts.cwd === undefined && opts.space === undefined) {
-    opts.log(`SKIP ${name} already on ${opts.to}`);
+  // A retry reuses the placement and model the first run recorded; a conflicting flag is refused, never silently applied.
+  for (const key of ["cwd", "space", "requireModel"] as const) {
+    const was = opts[key];
+    const now = j?.[key];
+    if (was !== undefined && now !== undefined && was !== now)
+      throw new Refusal(`a migration of ${name} is in progress with --${key} ${now}; ${was} is refused`);
+  }
+  const effective: MigrateOpts = {
+    ...opts,
+    ...(j?.cwd === undefined ? {} : { cwd: j.cwd }),
+    ...(j?.space === undefined ? {} : { space: j.space }),
+    ...(j?.requireModel === undefined ? {} : { requireModel: j.requireModel }),
+  };
+  // A same-runtime move is still a move when it changes the directory, the Doriterm space or the model gate.
+  if (
+    j === undefined &&
+    from.runtime === effective.to &&
+    effective.cwd === undefined &&
+    effective.space === undefined &&
+    effective.requireModel === undefined
+  ) {
+    effective.log(`SKIP ${name} already on ${effective.to}`);
     return 0;
   }
-  if (opts.dryRun) {
+  if (effective.dryRun) {
     const what = j === undefined ? `inbox entries: ${d.store.queued(from).length}` : `resume at ${j.phase}`;
-    opts.log(`PLAN ${name} ${refText(from)} -> ${opts.to} (${what})`);
+    effective.log(`PLAN ${name} ${refText(from)} -> ${effective.to} (${what})`);
     return 0;
   }
   const release = lockMigration(d.store.root, name, d.now());
   if (!release) throw new Refusal(`another dori migrate of ${name} is running`);
   try {
     if (LOOP_ROLES.includes(name as Role))
-      return await swapLoop(d, name as Role, j ?? fresh(d, name, from, opts), opts.cwd ?? process.cwd(), opts);
-    return await agentSession(d, sub(), j, opts);
+      return await swapLoop(
+        d,
+        name as Role,
+        j ?? fresh(d, name, from, effective),
+        effective.cwd ?? process.cwd(),
+        effective,
+      );
+    return await agentSession(d, sub(effective), j, effective);
   } finally {
     release();
   }
 }
 
 function fresh(d: Deps, name: string, from: SessionRef, opts: MigrateOpts): MigrateJournal {
-  const j: MigrateJournal = { name, kind: "role", phase: "hold", from, to: opts.to, at: d.now() };
+  const j: MigrateJournal = {
+    name,
+    kind: "role",
+    phase: "hold",
+    from,
+    to: opts.to,
+    at: d.now(),
+    ...(opts.cwd === undefined ? {} : { cwd: opts.cwd }),
+    ...(opts.space === undefined ? {} : { space: opts.space }),
+    ...(opts.requireModel === undefined ? {} : { requireModel: opts.requireModel }),
+  };
   if (!createJournal(d.store.root, j)) throw new Refusal(`another dori migrate of ${name} is running`);
   return j;
 }
@@ -149,6 +200,17 @@ function fresh(d: Deps, name: string, from: SessionRef, opts: MigrateOpts): Migr
  * and the hourly loop. Returns the exit code: 3 when any session rolled back, else 0.
  */
 export async function migrate(d: Deps, t: Target, opts: MigrateOpts): Promise<number> {
+  const chosen = [t.lane !== undefined, t.role !== undefined, t.all === true].filter(Boolean).length;
+  if (chosen !== 1) throw new Refusal(`give exactly one of --lane K, --role R or --all\n\n${USAGE}`);
+  if (
+    (t.lane !== undefined || t.all === true) &&
+    (opts.cwd !== undefined || opts.space !== undefined || opts.requireModel !== undefined)
+  )
+    throw new Refusal("--cwd/--space/--require-model apply to --role only");
+  if ((opts.space !== undefined || opts.requireModel !== undefined) && opts.cwd === undefined)
+    throw new Refusal("--space/--require-model need --cwd: name the replacement directory explicitly");
+  if (t.role !== undefined && LOOP_ROLES.includes(t.role) && opts.requireModel !== undefined)
+    throw new Refusal("--require-model needs an agent role (lead or duty)");
   const lanes = t.all
     ? d.store
         .lanes()
@@ -158,7 +220,6 @@ export async function migrate(d: Deps, t: Target, opts: MigrateOpts): Promise<nu
       ? [t.lane]
       : [];
   const roles = t.all ? [...AGENT_ROLES, ...LOOP_ROLES] : t.role ? [t.role] : [];
-  if (lanes.length + roles.length === 0) throw new Refusal(`give --lane K, --role R or --all\n\n${USAGE}`);
   let code = 0;
   for (const key of lanes) {
     const lane = d.store.lane(key);
@@ -171,7 +232,7 @@ export async function migrate(d: Deps, t: Target, opts: MigrateOpts): Promise<nu
       if (t.all) continue;
       throw new Refusal(`no ${role} session registered`);
     }
-    code = Math.max(code, await migrateName(d, role, ref, opts, () => roleSubject(d, role, ref, opts)));
+    code = Math.max(code, await migrateName(d, role, ref, opts, (o) => roleSubject(d, role, ref, o)));
   }
   return code;
 }
@@ -199,6 +260,11 @@ export async function runMigrate(d: Deps, a: Args): Promise<number> {
   const requireModel = one(a, "require-model");
   if (requireModel !== undefined && requireModel.trim() === "")
     throw new Refusal("--require-model needs a non-empty model string");
+  if (
+    (cwdArg !== undefined || space !== undefined || requireModel !== undefined) &&
+    (role === undefined || one(a, "all") === "true")
+  )
+    throw new Refusal("--cwd/--space/--require-model need --role and no --all");
   return migrate(
     d,
     { ...(lane === undefined ? {} : { lane }), ...(role === undefined ? {} : { role }), all: one(a, "all") === "true" },
