@@ -70,6 +70,17 @@ async function closeQuietly(d: Deps, ref: SessionRef): Promise<void> {
   await rt.close(ref);
 }
 
+/** Attempt the close and report whether the runtime now confirms the session is gone; a failed close is retried. */
+export async function closeForRollback(d: Deps, ref: SessionRef): Promise<boolean> {
+  const rt = d.runtimes.for(ref);
+  try {
+    await rt.close(ref);
+  } catch {
+    // the probe below decides whether it is gone anyway
+  }
+  return (await rt.probe(ref).catch(() => undefined))?.status === "gone";
+}
+
 /**
  * Steps (4)-(8) for an agent session, resuming at the journal's phase: open, verify (rollback on failure: close the
  * new one, put the inbox back, clear the hold, exit 3), move the inbox, switch the record, close the old one.
@@ -87,8 +98,16 @@ export async function swapAgent(d: Deps, s: Subject, j: MigrateJournal, command:
   if (j.phase === "opened") {
     const why = await verify(d, newRef, opts);
     if (why !== undefined) {
-      await closeQuietly(d, newRef).catch(() => undefined);
       await moveBack(d, j.from, newRef, opts);
+      if (!(await closeForRollback(d, newRef))) {
+        j = { ...j, phase: "rollback" };
+        writeJournal(d.store.root, j);
+        s.setHold(false);
+        opts.log(
+          `MIGRATE_ROLLBACK ${s.name} ${formatRef(newRef)} ${why}; replacement not confirmed gone, retry dori migrate to finish`,
+        );
+        return 3;
+      }
       removeJournal(d.store.root, s.name);
       s.setHold(false);
       opts.log(`MIGRATE_ROLLBACK ${s.name} ${formatRef(newRef)} ${why}`);

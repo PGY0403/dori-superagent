@@ -6,6 +6,7 @@ import { prompt, promptsDir, type Deps } from "./harness.ts";
 import { leadAgentCommand } from "./lead-command.ts";
 import { Refusal } from "./refusal.ts";
 import { askCheckpoint, capture, type MigrateOpts, type Subject } from "./migrate-capture.ts";
+import { cleanupRollback } from "./migrate-rollback.ts";
 import { swapAgent, swapLoop } from "./migrate-swap.ts";
 import { refText } from "./refs.ts";
 import type { SessionRef } from "./runtime/types.ts";
@@ -152,6 +153,8 @@ async function migrateName(
     ...(j?.space === undefined ? {} : { space: j.space }),
     ...(j?.requireModel === undefined ? {} : { requireModel: j.requireModel }),
   };
+  const done = await cleanupRollback(d, name, from, j, effective, sub);
+  if (done !== undefined) return done;
   // A same-runtime move is still a move when it changes the directory, the Doriterm space or the model gate.
   if (
     j === undefined &&

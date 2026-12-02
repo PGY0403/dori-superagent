@@ -12,7 +12,7 @@ import type { RuntimeKind, SessionRef } from "./runtime/types.ts";
 export type MigrateJournal = {
   readonly name: string;
   readonly kind: "lane" | "role";
-  readonly phase: "hold" | "opened" | "switched";
+  readonly phase: "hold" | "opened" | "switched" | "rollback";
   readonly from: SessionRef;
   readonly to: RuntimeKind;
   readonly newRef?: SessionRef;

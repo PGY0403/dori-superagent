@@ -28,6 +28,8 @@ export type FakeKnobs = {
   started?: boolean | null;
   /** How many `rm` calls answer `live` after a kill. */
   liveAfterKill?: number;
+  /** Every `kill` answers this error kind and the terminal stays live. */
+  killError?: string;
   /** The next `run` answers `name_taken`. */
   nameTaken?: boolean;
   /** `get` answers this error kind for every terminal. */
@@ -113,6 +115,7 @@ export class FakeHc {
           ? fail("finished", `${id} has finished`)
           : ok({ status: t.status?.state ?? null, turn: t.turn });
       case "kill":
+        if (this.knobs.killError !== undefined) return fail(this.knobs.killError, "kill refused");
         t.state = "finished";
         return ok({ address: id, ...t });
       case "rm":

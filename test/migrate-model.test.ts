@@ -18,7 +18,7 @@ describe("agent model gate", () => {
     expect(
       modelBeforePrompt(["omo", "--thinking", "high", "--model", "m:high", "--append-system-prompt", "p"]),
     ).toEqual({ value: "m:high", why: "" });
-    expect(modelBeforePrompt(["omo", "--model=m:high", "prompt"])).toEqual({ value: "m:high", why: "" });
+    expect(modelBeforePrompt(["omo", "--model=m:high", "prompt"])).toEqual({ why: "unknown option" });
   });
 
   test("conflicting --model flags and a model after -- are refused", () => {
@@ -40,6 +40,14 @@ describe("agent model gate", () => {
       why: "",
     });
     expect(modelBeforePrompt(["omo", "--unknown", "x", "--model", "b"])).toEqual({ why: "unknown option" });
+    expect(modelBeforePrompt(["omo", "-n", "--model", "wanted"])).toEqual({ why: "unsupported option" });
+    expect(modelBeforePrompt(["omo", "--model", "m:high", "--thinking", "low"])).toEqual({
+      why: "conflicting --thinking",
+    });
+    expect(modelBeforePrompt(["omo", "--thinking", "high", "--model", "m:high"])).toEqual({
+      value: "m:high",
+      why: "",
+    });
     expect(modelBeforePrompt(["omo", "--", "--model", "a"])).toEqual({ why: "no --model before the prompt" });
     expect(modelBeforePrompt(["omo", "--model", "a", "--", "--model", "b"])).toEqual({ value: "a", why: "" });
   });
@@ -73,6 +81,13 @@ describe("agent model gate", () => {
   test("a suffixed executable is not the reported agent", () => {
     const p = probe([proc("omo-helper", ["omo-helper", "--model", "wanted"])]);
     expect(agentModel(p)).toEqual({ why: "agent process not found" });
+  });
+
+  test("a dotted executable is not the reported agent", () => {
+    const p = probe([proc("omo.worker", ["omo.worker", "--model", "wanted"])]);
+    expect(agentModel(p)).toEqual({ why: "agent process not found" });
+    const exe = probe([proc("omo.exe", ["omo.exe", "--model", "wanted"])]);
+    expect(agentModel(exe)).toEqual({ value: "wanted", why: "" });
   });
 
   test("a foreground-name fallback without a reported agent is refused", () => {
