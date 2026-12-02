@@ -114,7 +114,7 @@ describe("herdr argv", () => {
 
   test("openSession: a failed pane run closes the pane workspace create made, then rethrows", async () => {
     const r = recorder((argv) => (argv[1] === "run" ? fail("run failed") : ok({ root_pane: pane })));
-    await expect(openSession(new HerdrRuntime(r.exec, ""), spec(), "omo")).rejects.toThrow("run failed");
+    await expect(openSession(new HerdrRuntime(r.exec, ""), spec(), "omo")).rejects.toThrow(/output omitted/);
     expect(r.calls).toEqual([
       ["workspace", "create", "--label", "dori", "--cwd", "/w", "--no-focus"],
       ["pane", "run", "w1:p2", "omo"],

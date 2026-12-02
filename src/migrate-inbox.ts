@@ -83,7 +83,7 @@ export async function moveBack(d: Deps, from: SessionRef, to: SessionRef, opts: 
   const old = d.store.inboxPath(from);
   if (!existsSync(`${old}.forward`)) return;
   await underLocks(d, [from, to], opts, () => {
-    rmSync(`${old}.forward`, { force: true });
     mergeFile(d.store.inboxPath(to), old, (m) => m);
+    rmSync(`${old}.forward`, { force: true });
   });
 }

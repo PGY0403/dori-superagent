@@ -19,11 +19,14 @@ export class HerdrCli {
     const full = this.session ? ["--session", this.session, ...argv] : [...argv];
     const res = await this.exec("herdr", full);
     if (res.code !== 0) {
-      const scrub = (s: string): string => (options.redact === undefined ? s : s.split(options.redact).join("<text>"));
       const shown = options.redact === undefined ? full : full.map((a) => (a === options.redact ? "<text>" : a));
-      const clean =
-        options.redact === undefined ? res : { ...res, stdout: scrub(res.stdout), stderr: scrub(res.stderr) };
-      throw new ToolError(shown, clean, "herdr");
+      if (options.redact !== undefined)
+        throw new ToolError(
+          shown,
+          { code: res.code, stdout: "", stderr: "output omitted for a redacted launch" },
+          "herdr",
+        );
+      throw new ToolError(shown, res, "herdr");
     }
     const text = res.stdout.trim();
     if (!text.startsWith("{")) return {};

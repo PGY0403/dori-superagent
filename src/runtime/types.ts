@@ -134,13 +134,13 @@ export const openSession: (
   onCreated?: (ref: SessionRef) => void,
 ) => Promise<SessionRef> = async (rt, spec, command, onCreated) => {
   const ref = await rt.create(spec);
-  onCreated?.(ref);
   try {
+    onCreated?.(ref);
     await rt.start(ref, command);
   } catch (e) {
     await rt.close(ref, "session").catch((closeError: unknown) => {
       const why = closeError instanceof Error ? closeError.message : String(closeError);
-      process.stderr.write(`dori: could not close ${formatRef(ref)} after its start failed (${why})\n`);
+      process.stderr.write(`dori: could not close ${formatRef(ref)} after its launch failed (${why})\n`);
     });
     throw e;
   }

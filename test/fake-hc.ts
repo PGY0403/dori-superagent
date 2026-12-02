@@ -177,6 +177,9 @@ export class FakeHc {
       return fail("status_mismatch", `${id} is ${t.status?.state ?? "unreported"}`);
     const text = args[args.length - 1] ?? "";
     this.sent.push({ id, text });
+    const argv = text.split(/\s+/).filter(Boolean);
+    if (argv.includes("loop") || (argv.includes("duty") && argv.includes("--interval")))
+      t.foreground = { name: argv[0] ?? "bun", argv, pid: t.pid ?? 900 };
     t.turn += 1;
     return ok({ status: t.status?.state ?? null, turn: t.turn, started: k.started === undefined ? true : k.started });
   }

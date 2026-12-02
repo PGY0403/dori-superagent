@@ -27,7 +27,9 @@ describe("replacement reverification on retry", () => {
     const { w, d, opts } = rolesWorld();
     w.hc.knobs.sendError = "unavailable";
     w.hc.knobs.killError = "unavailable";
-    await expect(migrate(d, { role: "lead" }, opts({ cwd: "/neutral" }))).rejects.toThrow(/send refused/);
+    await expect(migrate(d, { role: "lead" }, opts({ cwd: "/neutral" }))).rejects.toThrow(
+      /output omitted for a redacted launch/,
+    );
     const j = readJournal(d.store.root, "lead");
     expect(j?.phase).toBe("opened");
     expect(j?.newRef).toMatchObject({ runtime: "hc", id: "t1" });

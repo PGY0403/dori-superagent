@@ -62,11 +62,18 @@ export async function hcCall(
   const full = ["--json", ...argv];
   const result = await exec("hc", full);
   if (result.code !== 0) {
-    const scrub = (s: string): string => (options.redact === undefined ? s : s.split(options.redact).join("<text>"));
     const shown = options.redact === undefined ? full : full.map((a) => (a === options.redact ? "<text>" : a));
-    const clean =
-      options.redact === undefined ? result : { ...result, stdout: scrub(result.stdout), stderr: scrub(result.stderr) };
-    throw errorOf(shown, clean);
+    if (options.redact !== undefined) {
+      const parsed = errorOf(shown, result);
+      throw new HcError(
+        shown,
+        { code: result.code, stdout: "", stderr: "" },
+        parsed.kind,
+        parsed.hint,
+        "output omitted for a redacted launch",
+      );
+    }
+    throw errorOf(shown, result);
   }
   const text = result.stdout.trim();
   return text === "" ? {} : asRecord(JSON.parse(text));

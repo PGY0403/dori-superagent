@@ -4,7 +4,7 @@ import { moveBack } from "./migrate-inbox.ts";
 import { closeForRollback } from "./migrate-swap.ts";
 import { Refusal } from "./refusal.ts";
 import { refText } from "./refs.ts";
-import { lockMigration, type MigrateJournal, readJournal, removeJournal } from "./store-journal.ts";
+import { lockMigration, type MigrateJournal, readJournal, removeJournal, writeJournal } from "./store-journal.ts";
 
 /** A rollback journal means cleanup is still owed even after the source lane closed. */
 export const hasRollback = (d: Deps, key: string): boolean => readJournal(d.store.root, key)?.phase === "rollback";
@@ -32,6 +32,34 @@ export async function cleanupRollback(
   const release = lockMigration(d.store.root, name, d.now());
   if (!release) throw new Refusal(`another dori migrate of ${name} is running`);
   try {
+    const source = await d.runtimes
+      .for(j.from)
+      .probe(j.from)
+      .catch(() => undefined);
+    if (source === undefined) {
+      opts.log(`MIGRATE_INCOMPLETE ${name} ${refText(j.from)}: source health is unknown; journal kept`);
+      return 3;
+    }
+    if (source.status === "gone") {
+      if (!(await closeForRollback(d, j.newRef))) {
+        opts.log(`MIGRATE_ROLLBACK ${name} ${refText(j.newRef)} cleanup failed; retry again`);
+        return 3;
+      }
+      writeJournal(d.store.root, {
+        name: j.name,
+        kind: j.kind,
+        phase: "hold",
+        from: j.from,
+        to: j.to,
+        at: j.at,
+        ...(j.briefPath === undefined ? {} : { briefPath: j.briefPath }),
+        ...(j.cwd === undefined ? {} : { cwd: j.cwd }),
+        ...(j.space === undefined ? {} : { space: j.space }),
+        ...(j.requireModel === undefined ? {} : { requireModel: j.requireModel }),
+      });
+      opts.log(`MIGRATE_INCOMPLETE ${name} ${refText(j.newRef)} cleaned up; source gone, reset to hold`);
+      return 3;
+    }
     const s = subject(opts);
     await moveBack(d, j.from, j.newRef, opts);
     s.switchTo(j.from);

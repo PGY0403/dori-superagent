@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { type HcError, hcCall } from "../src/runtime/hc/exec.ts";
+import { openSession } from "../src/runtime/types.ts";
 import { terminal } from "./fake-hc.ts";
 import { rig, T1 } from "./hc-rig.ts";
 
@@ -167,5 +168,30 @@ describe("hcCall", () => {
     expect(err.message).not.toContain("SECRET-ECHO");
     expect(err.result.stderr).not.toContain("SECRET-ECHO");
     expect(err.message).toContain("<text>");
+  });
+
+  test("a JSON-escaped multiline echo is omitted rather than literal-scrubbed", async () => {
+    const secret = "omo --token SECRET\n--append-system-prompt SECRET2";
+    const exec = async () => ({
+      code: 5,
+      stdout: "",
+      stderr: JSON.stringify({ error: { kind: "unavailable", message: `bad ${secret}` } }),
+    });
+    const err = (await hcCall(exec, ["send", "t1", "--", secret], { redact: secret }).catch(
+      (e: unknown) => e,
+    )) as HcError;
+    expect(err.message).not.toContain("SECRET");
+    expect(err.result.stderr).toBe("");
+  });
+
+  test("a callback failure closes the created session without starting it", async () => {
+    const { fake, rt } = rig();
+    await expect(
+      openSession(rt, { name: "x", cwd: "/w", env: {}, role: "lead", container: "tab" }, "omo", () => {
+        throw new Error("disk full");
+      }),
+    ).rejects.toThrow("disk full");
+    expect(fake.sent).toEqual([]);
+    expect(fake.terminals.size).toBe(0);
   });
 });

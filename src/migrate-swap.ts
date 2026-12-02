@@ -181,7 +181,7 @@ export async function swapLoop(d: Deps, role: Role, j: MigrateJournal, cwd: stri
     opts.log(`MIGRATE_INCOMPLETE ${role}: replacement did not start; retry dori migrate`);
     return 3;
   }
-  const check = await loopReplacementWhy(d, newRef);
+  const check = await loopReplacementWhy(d, newRef, role);
   if (!check.ok) {
     if (check.unknown) {
       writeJournal(d.store.root, j);
