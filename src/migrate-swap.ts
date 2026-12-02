@@ -63,15 +63,10 @@ async function verify(d: Deps, ref: SessionRef, opts: MigrateOpts): Promise<stri
   }
 }
 
-async function closeQuietly(d: Deps, ref: SessionRef): Promise<void> {
-  const rt = d.runtimes.for(ref);
-  if ((await rt.probe(ref).catch(() => undefined))?.status === "gone") return;
-  await rt.close(ref);
-}
-
 /** Attempt the close and report whether the runtime now confirms the session is gone; a failed close is retried. */
 export async function closeForRollback(d: Deps, ref: SessionRef): Promise<boolean> {
   const rt = d.runtimes.for(ref);
+  if ((await rt.probe(ref).catch(() => undefined))?.status === "gone") return true;
   try {
     await rt.close(ref);
   } catch {
@@ -140,7 +135,12 @@ export async function swapLoop(d: Deps, role: Role, j: MigrateJournal, cwd: stri
   const closeFirst = role === "duty-loop";
   const command = role === "duty-loop" ? `${d.doriCmd} duty --interval 60` : `${d.doriCmd} loop`;
   if (j.phase === "hold") {
-    if (closeFirst) await closeQuietly(d, j.from);
+    if (closeFirst && !(await closeForRollback(d, j.from))) {
+      opts.log(
+        `MIGRATE_INCOMPLETE ${role} ${formatRef(j.from)}: old loop not confirmed gone; retry dori migrate to finish`,
+      );
+      return 3;
+    }
     const rt = runtimeOf(d, j.to);
     const group = await targetGroup(d, rt, cwd);
     const spec = {
@@ -161,7 +161,13 @@ export async function swapLoop(d: Deps, role: Role, j: MigrateJournal, cwd: stri
     j = { ...j, phase: "switched" };
     writeJournal(d.store.root, j);
   }
-  if (!closeFirst) await closeQuietly(d, j.from);
+  if (!(await closeForRollback(d, j.from))) {
+    writeJournal(d.store.root, j);
+    opts.log(
+      `MIGRATE_INCOMPLETE ${role} ${formatRef(j.from)} -> ${formatRef(newRef)}: old loop not confirmed gone; retry dori migrate to finish`,
+    );
+    return 3;
+  }
   removeJournal(d.store.root, role);
   opts.log(`MIGRATED ${role} ${refText(j.from)} -> ${formatRef(newRef)}`);
   return 0;

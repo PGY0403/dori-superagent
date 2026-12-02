@@ -4,7 +4,16 @@ import { closeForRollback } from "./migrate-swap.ts";
 import { Refusal } from "./refusal.ts";
 import { refText } from "./refs.ts";
 import type { SessionRef } from "./runtime/types.ts";
-import { lockMigration, type MigrateJournal, removeJournal } from "./store-journal.ts";
+import { lockMigration, type MigrateJournal, readJournal, removeJournal } from "./store-journal.ts";
+
+/** A rollback journal means cleanup is still owed even after the source lane closed. */
+export const hasRollback = (d: Deps, key: string): boolean => readJournal(d.store.root, key)?.phase === "rollback";
+
+export const rollbackLaneKeys = (d: Deps): string[] =>
+  d.store
+    .lanes()
+    .filter((l) => hasRollback(d, l.key))
+    .map((l) => l.key);
 
 /** Finish an interrupted rollback: close the replacement and remove the journal only once it is confirmed gone. */
 export async function cleanupRollback(

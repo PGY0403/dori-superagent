@@ -67,6 +67,13 @@ export function parse(argv: readonly string[]): Args {
 }
 
 export const one = (a: Args, f: string): string | undefined => a.flags.get(f)?.at(-1);
+export const valuesOf = (a: Args, f: string): string[] => a.flags.get(f) ?? [];
+/** Placement/model flags take literal values, never a following flag; every occurrence is checked before the last wins. */
+export const rejectFlagValues = (a: Args, names: readonly string[]): void => {
+  for (const name of names)
+    for (const value of valuesOf(a, name))
+      if (value.startsWith("--")) throw new Refusal(`--${name} value looks like a flag: ${value}; use --${name}=VALUE`);
+};
 export const need = (v: string | undefined, what: string): string => {
   if (!v) throw new Refusal(`missing ${what}\n\n${USAGE}`);
   return v;

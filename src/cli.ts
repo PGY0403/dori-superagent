@@ -5,7 +5,7 @@ import { runBacklog, runDuty, runLoop } from "./cli-loops.ts";
 import { status, up } from "./cli-up.ts";
 import { done, ready, report, startLane } from "./lanes.ts";
 import { mergeGate, review } from "./gate.ts";
-import { need, one, parse, textOf, USAGE } from "./cli-args.ts";
+import { need, one, parse, rejectFlagValues, textOf, USAGE } from "./cli-args.ts";
 import { defaultDeps, ROLES, type Deps } from "./harness.ts";
 import { ConfigError, hooksSettled } from "./hooks.ts";
 import { send, type SendResult } from "./inbox.ts";
@@ -56,6 +56,7 @@ export async function main(argv: readonly string[], d: Deps = defaultDeps()): Pr
   if (cmd !== undefined && COMMANDS.has(cmd)) d.usage.touch();
   switch (cmd) {
     case "up": {
+      rejectFlagValues(a, ["cwd", "space"]);
       const cwd = resolve(one(a, "cwd") ?? process.cwd());
       // Checked before the first session opens: all four sessions would start in it.
       if (!statSync(cwd, { throwIfNoEntry: false })?.isDirectory()) throw new Refusal(`no directory ${cwd}`);
@@ -75,6 +76,7 @@ export async function main(argv: readonly string[], d: Deps = defaultDeps()): Pr
       return 0;
     }
     case "start": {
+      rejectFlagValues(a, ["cwd", "space"]);
       const cwd = one(a, "cwd");
       const workspace = one(a, "workspace");
       const space = one(a, "space");

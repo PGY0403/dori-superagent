@@ -12,6 +12,11 @@ const VALUE_FLAGS: ReadonlySet<string> = new Set([
 
 export type ModelArg = { readonly value?: string; readonly why: string };
 
+const flagValue = (argv: readonly string[], i: number): string | undefined => {
+  const v = argv[i + 1];
+  return v === undefined || v === "" || v.startsWith("-") ? undefined : v;
+};
+
 /** The effective `--model` until `--` in the syntax this harness launches; aliases and `--model=` are refused. */
 export function modelBeforePrompt(argv: readonly string[]): ModelArg {
   let value: string | undefined;
@@ -21,22 +26,24 @@ export function modelBeforePrompt(argv: readonly string[]): ModelArg {
     if (a === undefined) break;
     if (a === "--") break;
     if (a === "--model") {
-      const v = argv[i + 1];
-      if (v === undefined || v === "") return { why: "--model without a value" };
+      const v = flagValue(argv, i);
+      if (v === undefined) return { why: "--model without a value" };
       if (value !== undefined && value !== v) return { why: "conflicting --model" };
       value = v;
       i++;
       continue;
     }
     if (a === "--thinking") {
-      const v = argv[i + 1];
-      if (v === undefined || v === "") return { why: "--thinking without a value" };
+      const v = flagValue(argv, i);
+      if (v === undefined) return { why: "--thinking without a value" };
+      if (thinking !== undefined && thinking !== v) return { why: "conflicting --thinking" };
       thinking = v;
       i++;
       continue;
     }
     if (a.startsWith("--")) {
       if (VALUE_FLAGS.has(a)) {
+        if (flagValue(argv, i) === undefined) return { why: `${a} without a value` };
         i++;
         continue;
       }
@@ -65,7 +72,7 @@ export function agentModel(probe: Probe): AgentModel {
   if (probe.agentReported !== true) return { why: "agent not reported" };
   if (probe.foregroundExact !== true) return { why: "foreground argv not exact" };
   const want = agent.toLowerCase();
-  const named = (probe.foreground ?? []).filter((p) => base(p.argv[0] ?? p.name) === want);
+  const named = (probe.foreground ?? []).filter((p) => base(p.name) === want && base(p.argv[0] ?? p.name) === want);
   if (named.length === 0) return { why: "agent process not found" };
   if (named.length > 1) return { why: "agent process ambiguous" };
   return modelBeforePrompt(named[0]!.argv);

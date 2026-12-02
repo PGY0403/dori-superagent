@@ -63,4 +63,22 @@ describe("dori migrate: interruption after the switch", () => {
     expect(lines.at(-1)).toBe("MIGRATED lead hc:t9 -> hc:t1");
     expect(readJournal(d.store.root, "lead")).toBeUndefined();
   });
+
+  test("a lane lost after a failed rollback still cleans up its journal", async () => {
+    const { w, d, opts } = rolesWorld();
+    w.hc.terminals.set("t1", terminal());
+    d.store.saveLane({ ...d.store.lane("k")!, status: "lost" });
+    writeJournal(d.store.root, {
+      name: "k",
+      kind: "lane",
+      phase: "rollback",
+      from: href("w1:p3"),
+      to: "hc",
+      at: 1,
+      newRef: { runtime: "hc", id: "t1" },
+    });
+    expect(await migrate(d, { lane: "k" }, opts())).toBe(3);
+    expect(readJournal(d.store.root, "k")).toBeUndefined();
+    expect(w.hc.terminals.size).toBe(0);
+  });
 });

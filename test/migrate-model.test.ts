@@ -48,6 +48,16 @@ describe("agent model gate", () => {
       value: "m:high",
       why: "",
     });
+    expect(modelBeforePrompt(["omo", "--thinking", "low", "--thinking", "high", "--model", "m:high"])).toEqual({
+      why: "conflicting --thinking",
+    });
+    expect(modelBeforePrompt(["omo", "--model", "m:high", "--provider"])).toEqual({
+      why: "--provider without a value",
+    });
+    expect(modelBeforePrompt(["omo", "--model", "--thinking", "high"])).toEqual({ why: "--model without a value" });
+    expect(modelBeforePrompt(["omo", "--model", "m", "--append-system-prompt"])).toEqual({
+      why: "--append-system-prompt without a value",
+    });
     expect(modelBeforePrompt(["omo", "--", "--model", "a"])).toEqual({ why: "no --model before the prompt" });
     expect(modelBeforePrompt(["omo", "--model", "a", "--", "--model", "b"])).toEqual({ value: "a", why: "" });
   });

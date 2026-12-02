@@ -1,6 +1,6 @@
 import { statSync } from "node:fs";
 import { resolve } from "node:path";
-import { need, one, type Args } from "./cli-args.ts";
+import { need, one, rejectFlagValues, type Args } from "./cli-args.ts";
 import type { Deps } from "./harness.ts";
 import { migrate } from "./migrate.ts";
 import { Refusal } from "./refusal.ts";
@@ -20,16 +20,10 @@ export async function runMigrate(d: Deps, a: Args): Promise<number> {
   if (!(Number.isFinite(wait) && wait >= 0)) throw new Refusal("--wait-minutes must be a number of minutes, 0 or more");
   const lane = one(a, "lane");
   if (lane !== undefined) need(lane, "--lane key");
+  rejectFlagValues(a, ["cwd", "space", "require-model"]);
   const cwdArg = one(a, "cwd");
   const space = one(a, "space");
   const requireModel = one(a, "require-model");
-  for (const [name, value] of [
-    ["cwd", cwdArg],
-    ["space", space],
-    ["require-model", requireModel],
-  ] as const) {
-    if (value?.startsWith("--")) throw new Refusal(`--${name} value looks like a flag: ${value}; use --${name}=VALUE`);
-  }
   if (cwdArg !== undefined && cwdArg.trim() === "") throw new Refusal("--cwd needs a non-empty directory");
   if (space !== undefined && space.trim() === "") throw new Refusal("--space needs a non-empty name");
   if (requireModel !== undefined && requireModel.trim() === "")

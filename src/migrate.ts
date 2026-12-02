@@ -1,12 +1,11 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { USAGE } from "./cli-args.ts";
 import { shq } from "./delivery.ts";
 import { prompt, promptsDir, type Deps } from "./harness.ts";
 import { leadAgentCommand } from "./lead-command.ts";
 import { Refusal } from "./refusal.ts";
 import { askCheckpoint, capture, type MigrateOpts, type Subject } from "./migrate-capture.ts";
-import { cleanupRollback } from "./migrate-rollback.ts";
+import { cleanupRollback, hasRollback, rollbackLaneKeys } from "./migrate-rollback.ts";
 import { swapAgent, swapLoop } from "./migrate-swap.ts";
 import { refText } from "./refs.ts";
 import type { SessionRef } from "./runtime/types.ts";
@@ -20,7 +19,7 @@ import {
 } from "./store-journal.ts";
 import type { Lane, Role } from "./store-types.ts";
 
-export type Target = { readonly lane?: string; readonly role?: Role; readonly all?: boolean };
+import { validateTarget, type Target } from "./migrate-target.ts";
 
 const AGENT_ROLES: readonly Role[] = ["lead", "duty"];
 const LOOP_ROLES: readonly Role[] = ["duty-loop", "hourly-loop"];
@@ -28,7 +27,7 @@ const isOpen = (l: Lane): boolean => l.status !== "done" && l.status !== "lost";
 
 function laneSubject(d: Deps, key: string): Subject {
   const lane = d.store.lane(key);
-  if (!lane || !isOpen(lane)) throw new Refusal(`no open lane ${key}`);
+  if (!lane) throw new Refusal(`no lane ${key}`);
   const kickoff = (brief: string) => `Read your brief at ${brief} and execute it. Your lane key is ${key}.`;
   const save = (change: (l: Lane) => Lane): void => d.store.saveLane(change(d.store.lane(key) as Lane));
   return {
@@ -209,24 +208,17 @@ function fresh(d: Deps, name: string, from: SessionRef, opts: MigrateOpts): Migr
  * and the hourly loop. Returns the exit code: 3 when any session rolled back, else 0.
  */
 export async function migrate(d: Deps, t: Target, opts: MigrateOpts): Promise<number> {
-  const chosen = [t.lane !== undefined, t.role !== undefined, t.all === true].filter(Boolean).length;
-  if (chosen !== 1) throw new Refusal(`give exactly one of --lane K, --role R or --all\n\n${USAGE}`);
-  if (opts.cwd !== undefined && opts.cwd.trim() === "") throw new Refusal("--cwd needs a non-empty directory");
-  if (opts.space !== undefined && opts.space.trim() === "") throw new Refusal("--space needs a non-empty name");
-  if (
-    (t.lane !== undefined || t.all === true) &&
-    (opts.cwd !== undefined || opts.space !== undefined || opts.requireModel !== undefined)
-  )
-    throw new Refusal("--cwd/--space/--require-model apply to --role only");
-  if ((opts.space !== undefined || opts.requireModel !== undefined) && opts.cwd === undefined)
-    throw new Refusal("--space/--require-model need --cwd: name the replacement directory explicitly");
-  if (t.role !== undefined && LOOP_ROLES.includes(t.role) && opts.requireModel !== undefined)
-    throw new Refusal("--require-model needs an agent role (lead or duty)");
+  validateTarget(t, opts);
   const lanes = t.all
-    ? d.store
-        .lanes()
-        .filter(isOpen)
-        .map((l) => l.key)
+    ? [
+        ...new Set([
+          ...d.store
+            .lanes()
+            .filter(isOpen)
+            .map((l) => l.key),
+          ...rollbackLaneKeys(d),
+        ]),
+      ]
     : t.lane
       ? [t.lane]
       : [];
@@ -234,7 +226,7 @@ export async function migrate(d: Deps, t: Target, opts: MigrateOpts): Promise<nu
   let code = 0;
   for (const key of lanes) {
     const lane = d.store.lane(key);
-    if (!lane || !isOpen(lane)) throw new Refusal(`no open lane ${key}`);
+    if (!lane || (!isOpen(lane) && !hasRollback(d, key))) throw new Refusal(`no open lane ${key}`);
     code = Math.max(code, await migrateName(d, key, lane.sessionRef, opts, () => laneSubject(d, key)));
   }
   for (const role of roles) {
