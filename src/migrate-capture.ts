@@ -31,6 +31,8 @@ export type Subject = {
   readonly logTail: readonly string[];
   readonly sessionPath?: string;
   readonly spec: (group: string | undefined) => CreateSpec;
+  /** The session the role/lane record points at now; used to reconcile an interruption after the switch. */
+  readonly current: () => SessionRef | undefined;
   readonly command: (briefPath: string) => string;
   readonly setHold: (on: boolean) => void;
   readonly switchTo: (ref: SessionRef) => void;

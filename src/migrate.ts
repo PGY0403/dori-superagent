@@ -48,6 +48,7 @@ function laneSubject(d: Deps, key: string): Subject {
       ...(group === undefined ? {} : { group }),
       ...(lane.space === undefined ? {} : { space: lane.space }),
     }),
+    current: () => d.store.lane(key)?.sessionRef,
     command: (brief) => `${d.agentCmd} ${shq(kickoff(brief))}`,
     setHold: (on) => save(({ migration: _, ...l }) => (on ? { ...l, migration: true } : l)),
     switchTo: (ref) =>
@@ -76,6 +77,7 @@ function roleSubject(d: Deps, role: Role, from: SessionRef, opts: MigrateOpts): 
       ...(group === undefined ? {} : { group }),
       ...(opts.space === undefined ? {} : { space: opts.space }),
     }),
+    current: () => d.store.roles()[role],
     command: (brief) => `${cmd} --append-system-prompt ${shq(brief)}`,
     setHold: () => {},
     switchTo: (ref) => d.store.setRole(role, ref),

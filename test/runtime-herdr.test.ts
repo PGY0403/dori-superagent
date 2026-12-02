@@ -229,6 +229,7 @@ describe("herdr replies", () => {
     expect(await rt.probe(ref("w1:p1"))).toEqual({
       status: "idle",
       agent: "omo",
+      agentReported: true,
       pgid: 777,
       rootPid: 100,
       shellInFront: false,

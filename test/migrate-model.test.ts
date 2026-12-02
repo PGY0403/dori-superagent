@@ -7,6 +7,7 @@ const probe = (foreground: Probe["foreground"], agent: string | undefined = "omo
   status: "idle",
   shellInFront: false,
   foregroundExact: true,
+  agentReported: true,
   ...(agent === undefined ? {} : { agent }),
   ...(foreground === undefined ? {} : { foreground }),
 });
@@ -32,6 +33,13 @@ describe("agent model gate", () => {
       why: "",
     });
     expect(modelBeforePrompt(["omo", "--model", "a", "--model", "a", "prompt"])).toEqual({ value: "a", why: "" });
+    expect(modelBeforePrompt(["omo", "prompt", "--model", "b"])).toEqual({ value: "b", why: "" });
+    expect(modelBeforePrompt(["omo", "--provider", "p", "--model", "b"])).toEqual({ value: "b", why: "" });
+    expect(modelBeforePrompt(["omo", "--system-prompt", "SECRET", "--model", "b"])).toEqual({
+      value: "b",
+      why: "",
+    });
+    expect(modelBeforePrompt(["omo", "--unknown", "x", "--model", "b"])).toEqual({ why: "unknown option" });
     expect(modelBeforePrompt(["omo", "--", "--model", "a"])).toEqual({ why: "no --model before the prompt" });
     expect(modelBeforePrompt(["omo", "--model", "a", "--", "--model", "b"])).toEqual({ value: "a", why: "" });
   });
@@ -65,6 +73,17 @@ describe("agent model gate", () => {
   test("a suffixed executable is not the reported agent", () => {
     const p = probe([proc("omo-helper", ["omo-helper", "--model", "wanted"])]);
     expect(agentModel(p)).toEqual({ why: "agent process not found" });
+  });
+
+  test("a foreground-name fallback without a reported agent is refused", () => {
+    const p = {
+      status: "idle" as const,
+      shellInFront: false,
+      foregroundExact: true,
+      agent: "omo",
+      foreground: [proc("omo", ["omo", "--model", "wanted"])],
+    };
+    expect(agentModel(p)).toEqual({ why: "agent not reported" });
   });
 
   test("multiple agent processes and an unknown agent both fail closed", () => {

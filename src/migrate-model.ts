@@ -3,14 +3,17 @@ import type { Probe } from "./runtime/types.ts";
 const VALUE_FLAGS: ReadonlySet<string> = new Set([
   "--thinking",
   "--append-system-prompt",
+  "--system-prompt",
   "--session",
   "--config",
   "--profile",
+  "--provider",
+  "--agent",
 ]);
 
 export type ModelArg = { readonly value?: string; readonly why: string };
 
-/** The effective `--model` before any prompt or `--` terminator; conflicting flags and missing values are refused. */
+/** The effective `--model` until `--`; unknown long options, conflicts, and missing values are refused. */
 export function modelBeforePrompt(argv: readonly string[]): ModelArg {
   let value: string | undefined;
   for (let i = 1; i < argv.length; i++) {
@@ -25,8 +28,13 @@ export function modelBeforePrompt(argv: readonly string[]): ModelArg {
       if (a === "--model") i++;
       continue;
     }
-    if (!a.startsWith("-")) break;
-    if (VALUE_FLAGS.has(a)) i++;
+    if (a.startsWith("--")) {
+      if (VALUE_FLAGS.has(a)) {
+        i++;
+        continue;
+      }
+      return { why: "unknown option" };
+    }
   }
   return value === undefined ? { why: "no --model before the prompt" } : { value, why: "" };
 }
@@ -37,12 +45,13 @@ const stem = (value: string): string => (value.split("/").pop() ?? value).toLowe
 
 /**
  * The effective model of the one foreground process whose executable is exactly the reported agent. The argv must have
- * preserved boundaries; a helper, a suffixed executable, multiple candidates, a missing agent name, a non-exact argv,
- * or a `--model` that only appears after the prompt/terminator are all unknown, never a match.
+ * preserved boundaries and the runtime must have reported the agent itself; a helper, a suffixed executable, a
+ * foreground-name fallback, multiple candidates, a non-exact argv, or an unprovable model are all unknown.
  */
 export function agentModel(probe: Probe): AgentModel {
   const agent = probe.agent;
   if (agent === undefined) return { why: "agent unknown" };
+  if (probe.agentReported !== true) return { why: "agent not reported" };
   if (probe.foregroundExact !== true) return { why: "foreground argv not exact" };
   const want = agent.toLowerCase();
   const named = (probe.foreground ?? []).filter((p) => stem(p.argv[0] ?? p.name) === want);

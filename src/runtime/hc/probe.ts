@@ -49,11 +49,13 @@ export function parseProbe(terminal: unknown): Probe {
   const foreground = fg === undefined ? undefined : [fg];
   const shellInFront = interactiveShellInFront(foreground);
   const status = statusWord(t["status"]) ?? (shellInFront ? "shell" : "unknown");
-  const agent = text(rec(t["status"])?.["app"]) ?? fg?.name;
+  const reported = text(rec(t["status"])?.["app"]);
+  const agent = reported ?? fg?.name;
   const [rootPid, turn, title, cwd] = [num(t["pid"]), num(t["turn"]), text(t["title"]), text(t["cwd"])];
   return {
     status,
     ...(agent === undefined ? {} : { agent }),
+    ...(reported === undefined ? {} : { agentReported: true }),
     ...(fg?.pid === undefined ? {} : { pgid: fg.pid }),
     ...(rootPid === undefined ? {} : { rootPid }),
     ...(turn === undefined ? {} : { turn }),

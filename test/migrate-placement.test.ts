@@ -74,8 +74,9 @@ describe("dori migrate: placement and model gates", () => {
         };
     };
     expect(await migrate(d, { role: "lead" }, opts({ cwd: "/neutral", requireModel: "gpt-6.2-sol:high" }))).toBe(3);
-    expect(lines[0]).toContain("saw: other");
+    expect(lines[0]).toContain("mismatch");
     expect(lines[0]).not.toContain("SECRET-PROMPT");
+    expect(lines[0]).not.toContain("other");
   });
 
   test("exactly one target is required; placement/model flags cannot ride along with a lane or --all", async () => {
@@ -191,7 +192,8 @@ describe("dori migrate: placement and model gates", () => {
       if (t) t.foreground = { name: "omo", argv: ["omo", "--model", "other"], pid: 1 };
     };
     expect(await migrate(d, { role: "lead" }, opts())).toBe(3);
-    expect(lines[0]).toContain("saw: other");
+    expect(lines[0]).toContain("mismatch");
+    expect(lines[0]).not.toContain("other");
     expect(refText(d.store.roles().lead!)).toBe("w1:p1");
   });
 

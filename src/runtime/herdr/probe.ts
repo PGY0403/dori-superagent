@@ -126,7 +126,7 @@ export async function probe(cli: HerdrCli, paneId: string, screenCheck = true, o
   const front = await foreground(cli, paneId, onFail);
   return {
     status: seen,
-    ...(agent !== undefined ? { agent } : {}),
+    ...(agent !== undefined ? { agent, agentReported: true } : {}),
     ...(front.pgid !== undefined ? { pgid: front.pgid } : {}),
     ...(front.rootPid !== undefined ? { rootPid: front.rootPid } : {}),
     ...(title !== undefined ? { title } : {}),

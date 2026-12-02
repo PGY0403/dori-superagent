@@ -53,7 +53,7 @@ async function verify(d: Deps, ref: SessionRef, opts: MigrateOpts): Promise<stri
       if (d.now() >= deadline) {
         if (opts.requireModel !== undefined && (probe.status === "idle" || probe.status === "working")) {
           if (model.value === opts.requireModel) return undefined;
-          return `model ${opts.requireModel} is not the replacement's effective --model (${model.why || `saw: ${model.value}`})`;
+          return `model ${opts.requireModel} is not the replacement's effective --model (${model.why || "mismatch"})`;
         }
         return `never reached idle or working within 3 min (last: ${probe.status})`;
       }
@@ -77,6 +77,13 @@ async function closeQuietly(d: Deps, ref: SessionRef): Promise<void> {
 export async function swapAgent(d: Deps, s: Subject, j: MigrateJournal, command: string, opts: MigrateOpts) {
   if (j.phase === "hold") j = await open(d, s, j, command);
   const newRef = j.newRef as SessionRef;
+  if (j.phase === "opened") {
+    const cur = s.current();
+    if (cur !== undefined && cur.runtime === newRef.runtime && cur.id === newRef.id) {
+      j = { ...j, phase: "switched" };
+      writeJournal(d.store.root, j);
+    }
+  }
   if (j.phase === "opened") {
     const why = await verify(d, newRef, opts);
     if (why !== undefined) {

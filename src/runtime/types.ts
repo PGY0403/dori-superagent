@@ -21,6 +21,8 @@ export type ForegroundProcess = { readonly name: string; readonly argv: readonly
 export type Probe = {
   readonly status: AgentStatus;
   readonly agent?: string;
+  /** True only when the runtime itself reported this agent; a foreground-name fallback does not count. */
+  readonly agentReported?: boolean;
   readonly pgid?: number;
   readonly rootPid?: number;
   readonly turn?: number;
