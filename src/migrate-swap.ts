@@ -37,13 +37,12 @@ async function open(d: Deps, s: Subject, j: MigrateJournal, command: string): Pr
 async function verify(d: Deps, ref: SessionRef, opts: MigrateOpts): Promise<string | undefined> {
   const rt = d.runtimes.for(ref);
   const deadline = d.now() + VERIFY_MS;
-  let lastError = "";
   for (;;) {
     let probe: Probe | undefined;
     try {
       probe = await rt.probe(ref);
-    } catch (err) {
-      lastError = err instanceof Error ? err.message : String(err);
+    } catch {
+      probe = undefined;
     }
     if (probe !== undefined) {
       const model = agentModel(probe);
@@ -58,7 +57,7 @@ async function verify(d: Deps, ref: SessionRef, opts: MigrateOpts): Promise<stri
         return `never reached idle or working within 3 min (last: ${probe.status})`;
       }
     } else if (d.now() >= deadline) {
-      return `probe failed for 3 min: ${lastError || "unknown error"}`;
+      return "probe failed for 3 min";
     }
     await opts.sleep(POLL_MS);
   }
@@ -118,7 +117,13 @@ export async function swapAgent(d: Deps, s: Subject, j: MigrateJournal, command:
     j = { ...j, phase: "switched" };
     writeJournal(d.store.root, j);
   }
-  await closeQuietly(d, j.from);
+  if (!(await closeForRollback(d, j.from))) {
+    writeJournal(d.store.root, j);
+    opts.log(
+      `MIGRATE_INCOMPLETE ${s.name} ${formatRef(j.from)} -> ${formatRef(newRef)}: old session not confirmed gone; retry dori migrate to finish`,
+    );
+    return 3;
+  }
   await drainForward(d, j.from, newRef, opts);
   removeJournal(d.store.root, s.name);
   s.setHold(false);

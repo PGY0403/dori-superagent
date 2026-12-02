@@ -21,10 +21,17 @@ export async function runMigrate(d: Deps, a: Args): Promise<number> {
   const lane = one(a, "lane");
   if (lane !== undefined) need(lane, "--lane key");
   const cwdArg = one(a, "cwd");
-  if (cwdArg !== undefined && cwdArg.trim() === "") throw new Refusal("--cwd needs a non-empty directory");
   const space = one(a, "space");
-  if (space !== undefined && space.trim() === "") throw new Refusal("--space needs a non-empty name");
   const requireModel = one(a, "require-model");
+  for (const [name, value] of [
+    ["cwd", cwdArg],
+    ["space", space],
+    ["require-model", requireModel],
+  ] as const) {
+    if (value?.startsWith("--")) throw new Refusal(`--${name} value looks like a flag: ${value}; use --${name}=VALUE`);
+  }
+  if (cwdArg !== undefined && cwdArg.trim() === "") throw new Refusal("--cwd needs a non-empty directory");
+  if (space !== undefined && space.trim() === "") throw new Refusal("--space needs a non-empty name");
   if (requireModel !== undefined && requireModel.trim() === "")
     throw new Refusal("--require-model needs a non-empty model string");
   if (

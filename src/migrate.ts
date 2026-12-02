@@ -144,7 +144,7 @@ async function migrateName(
     const now = j?.[key];
     if (j !== undefined && was !== undefined && was !== now)
       throw new Refusal(
-        `a migration of ${name} was started with ${now === undefined ? "no " + key : `--${key} ${now}`}; ${was} is refused`,
+        `a migration of ${name} was started with ${now === undefined ? `no ${key}` : `--${key} ${now}`}; ${was} is refused`,
       );
   }
   const effective: MigrateOpts = {

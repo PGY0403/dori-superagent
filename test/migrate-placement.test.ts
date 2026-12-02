@@ -170,6 +170,7 @@ describe("dori migrate: placement and model gates", () => {
     expect(await migrate(d, { role: "lead" }, opts({ cwd: "/neutral" }))).toBe(3);
     expect(lines[0]).toContain("probe failed for 3 min");
     expect(lines[0]).toContain("replacement not confirmed gone");
+    expect(lines[0]).not.toContain("get refused");
     expect(refText(d.store.roles().lead!)).toBe("w1:p1");
     expect(readJournal(d.store.root, "lead")?.phase).toBe("rollback");
 

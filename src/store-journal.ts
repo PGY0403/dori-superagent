@@ -67,6 +67,7 @@ export function migrating(root: string, ref: SessionRef): boolean {
     .filter((f) => f.endsWith(".json"))
     .some((f) => {
       const j = readJournal(root, f.slice(0, -".json".length));
-      return j !== undefined && (sameSession(j.from, ref) || (j.newRef !== undefined && sameSession(j.newRef, ref)));
+      if (j === undefined || j.phase === "rollback") return false;
+      return sameSession(j.from, ref) || (j.newRef !== undefined && sameSession(j.newRef, ref));
     });
 }
