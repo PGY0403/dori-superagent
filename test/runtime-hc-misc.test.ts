@@ -175,13 +175,14 @@ describe("hcCall", () => {
     const exec = async () => ({
       code: 5,
       stdout: "",
-      stderr: JSON.stringify({ error: { kind: "unavailable", message: `bad ${secret}` } }),
+      stderr: JSON.stringify({ error: { kind: "unavailable", message: `bad ${secret}`, hint: secret } }),
     });
     const err = (await hcCall(exec, ["send", "t1", "--", secret], { redact: secret }).catch(
       (e: unknown) => e,
     )) as HcError;
     expect(err.message).not.toContain("SECRET");
     expect(err.result.stderr).toBe("");
+    expect(err.hint).toBeUndefined();
   });
 
   test("a callback failure closes the created session without starting it", async () => {

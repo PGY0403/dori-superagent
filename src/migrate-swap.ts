@@ -56,22 +56,29 @@ export async function swapAgent(d: Deps, s: Subject, j: MigrateJournal, command:
     }
   }
   if (j.phase === "opened") {
-    const why = await verify(d, newRef, opts);
-    if (why !== undefined) {
-      j = { ...j, phase: "rollback" };
+    const v = await verify(d, newRef, opts);
+    if (!v.ok) {
+      if (v.unknown) {
+        writeJournal(d.store.root, j);
+        opts.log(`MIGRATE_INCOMPLETE ${s.name} ${formatRef(newRef)} ${v.why}; journal kept`);
+        return 3;
+      }
+      j = { ...j, phase: "rollback", restored: false };
       writeJournal(d.store.root, j);
       await moveBack(d, j.from, newRef, opts);
+      j = { ...j, restored: true };
+      writeJournal(d.store.root, j);
       if (!(await closeForRollback(d, newRef))) {
         writeJournal(d.store.root, j);
         s.setHold(false);
         opts.log(
-          `MIGRATE_ROLLBACK ${s.name} ${formatRef(newRef)} ${why}; replacement not confirmed gone, retry dori migrate to finish`,
+          `MIGRATE_ROLLBACK ${s.name} ${formatRef(newRef)} ${v.why}; replacement not confirmed gone, retry dori migrate to finish`,
         );
         return 3;
       }
       s.setHold(false);
       removeJournal(d.store.root, s.name);
-      opts.log(`MIGRATE_ROLLBACK ${s.name} ${formatRef(newRef)} ${why}`);
+      opts.log(`MIGRATE_ROLLBACK ${s.name} ${formatRef(newRef)} ${v.why}`);
       return 3;
     }
     await moveInbox(d, j.from, newRef, opts);
@@ -97,10 +104,12 @@ export async function swapAgent(d: Deps, s: Subject, j: MigrateJournal, command:
       );
       return 3;
     }
-    j = { ...j, phase: "rollback" };
+    j = { ...j, phase: "rollback", restored: false };
     writeJournal(d.store.root, j);
     await moveBack(d, j.from, newRef, opts);
     s.switchTo(j.from);
+    j = { ...j, restored: true };
+    writeJournal(d.store.root, j);
     if (!(await closeForRollback(d, newRef))) {
       writeJournal(d.store.root, j);
       s.setHold(false);
@@ -181,7 +190,7 @@ export async function swapLoop(d: Deps, role: Role, j: MigrateJournal, cwd: stri
     opts.log(`MIGRATE_INCOMPLETE ${role}: replacement did not start; retry dori migrate`);
     return 3;
   }
-  const check = await loopReplacementWhy(d, newRef, role);
+  const check = await loopReplacementWhy(d, newRef, role, opts);
   if (!check.ok) {
     if (check.unknown) {
       writeJournal(d.store.root, j);
@@ -193,9 +202,13 @@ export async function swapLoop(d: Deps, role: Role, j: MigrateJournal, cwd: stri
       .probe(j.from)
       .catch(() => undefined);
     const sourceLive = source !== undefined && source.status !== "gone";
-    j = { ...j, phase: "rollback" };
+    j = { ...j, phase: "rollback", restored: false };
     writeJournal(d.store.root, j);
-    if (sourceLive) d.store.setRole(role, j.from);
+    if (sourceLive) {
+      d.store.setRole(role, j.from);
+      j = { ...j, restored: true };
+      writeJournal(d.store.root, j);
+    }
     if (!(await closeForRollback(d, newRef))) {
       writeJournal(d.store.root, j);
       opts.log(

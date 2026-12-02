@@ -34,6 +34,8 @@ export type FakeKnobs = {
   nameTaken?: boolean;
   /** `get` answers this error kind for every terminal. */
   getError?: string;
+  /** `get` answers this error kind once, then works. */
+  getErrorOnce?: string;
   /** `read` answers this error kind for every terminal. */
   readError?: string;
   /** What `ps` prints (the OS process table); unset, `ps` fails. */
@@ -100,6 +102,11 @@ export class FakeHc {
     if (verb === "run") return this.run(args);
     if (verb === "ls") return this.ls(args);
     const t = id === undefined ? undefined : this.terminals.get(id);
+    if (verb === "get" && this.knobs.getErrorOnce !== undefined) {
+      const kind = this.knobs.getErrorOnce;
+      delete this.knobs.getErrorOnce;
+      return fail(kind, "get refused once");
+    }
     if (verb === "get" && this.knobs.getError !== undefined) return fail(this.knobs.getError, "get refused");
     if (verb === "read" && this.knobs.readError !== undefined) return fail(this.knobs.readError, "read refused");
     if (t === undefined || id === undefined) return fail("not_found", `no terminal "${id ?? ""}"`);

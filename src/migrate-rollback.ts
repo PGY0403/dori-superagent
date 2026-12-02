@@ -32,6 +32,7 @@ export async function cleanupRollback(
   const release = lockMigration(d.store.root, name, d.now());
   if (!release) throw new Refusal(`another dori migrate of ${name} is running`);
   try {
+    const s = subject(opts);
     const source = await d.runtimes
       .for(j.from)
       .probe(j.from)
@@ -41,6 +42,8 @@ export async function cleanupRollback(
       return 3;
     }
     if (source.status === "gone") {
+      await moveBack(d, j.from, j.newRef, opts);
+      s.switchTo(j.from);
       if (!(await closeForRollback(d, j.newRef))) {
         opts.log(`MIGRATE_ROLLBACK ${name} ${refText(j.newRef)} cleanup failed; retry again`);
         return 3;
@@ -60,9 +63,9 @@ export async function cleanupRollback(
       opts.log(`MIGRATE_INCOMPLETE ${name} ${refText(j.newRef)} cleaned up; source gone, reset to hold`);
       return 3;
     }
-    const s = subject(opts);
     await moveBack(d, j.from, j.newRef, opts);
     s.switchTo(j.from);
+    writeJournal(d.store.root, { ...j, restored: true });
     if (!(await closeForRollback(d, j.newRef))) {
       opts.log(`MIGRATE_ROLLBACK ${name} ${refText(j.newRef)} cleanup failed; retry again`);
       return 3;

@@ -164,20 +164,20 @@ describe("dori migrate: placement and model gates", () => {
     expect(run).toContain("space=총괄");
   });
 
-  test("a probe that keeps failing keeps a recoverable rollback journal", async () => {
+  test("a probe that keeps failing keeps a recoverable opened journal", async () => {
     const { w, d, lines, opts } = rolesWorld();
     w.hc.knobs.getError = "unavailable";
     expect(await migrate(d, { role: "lead" }, opts({ cwd: "/neutral" }))).toBe(3);
     expect(lines[0]).toContain("probe failed for 3 min");
-    expect(lines[0]).toContain("replacement not confirmed gone");
+    expect(lines[0]).toContain("journal kept");
     expect(lines[0]).not.toContain("get refused");
     expect(refText(d.store.roles().lead!)).toBe("w1:p1");
-    expect(readJournal(d.store.root, "lead")?.phase).toBe("rollback");
+    expect(readJournal(d.store.root, "lead")?.phase).toBe("opened");
 
     delete w.hc.knobs.getError;
-    expect(await migrate(d, { role: "lead" }, opts())).toBe(3);
+    expect(await migrate(d, { role: "lead" }, opts())).toBe(0);
     expect(readJournal(d.store.root, "lead")).toBeUndefined();
-    expect(refText(d.store.roles().lead!)).toBe("w1:p1");
+    expect(refText(d.store.roles().lead!)).toBe("hc:t1");
   });
 
   test("a retry with a journaled model rolls back on a mismatched model", async () => {

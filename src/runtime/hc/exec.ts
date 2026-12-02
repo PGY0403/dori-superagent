@@ -69,7 +69,7 @@ export async function hcCall(
         shown,
         { code: result.code, stdout: "", stderr: "" },
         parsed.kind,
-        parsed.hint,
+        undefined,
         "output omitted for a redacted launch",
       );
     }

@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { writeFileSync } from "node:fs";
+import { renameSync, writeFileSync } from "node:fs";
 import { migrate } from "../src/migrate.ts";
 import { moveBack, moveInbox } from "../src/migrate-inbox.ts";
 import { refText } from "../src/refs.ts";
-import { readJournal, writeJournal } from "../src/store-journal.ts";
+import { migrating, readJournal, writeJournal } from "../src/store-journal.ts";
 import { terminal } from "./fake-hc.ts";
 import { href } from "./fake.ts";
 import { rolesWorld } from "./migrate-setup.ts";
@@ -156,5 +156,82 @@ describe("durable rollback and replacement health", () => {
     delete w.hc.knobs.killError;
     expect(await migrate(d, { role: "lead" }, opts())).toBe(0);
     expect(lines.at(-1)).toContain("MIGRATED lead hc:t9 -> hc:t1");
+  });
+
+  test("rollback intent holds both inboxes until the source is restored", () => {
+    const { d } = rolesWorld();
+    const base = {
+      name: "lead",
+      kind: "role" as const,
+      phase: "rollback" as const,
+      from: T9,
+      to: "hc" as const,
+      at: 1,
+      newRef: T1,
+    };
+    writeJournal(d.store.root, { ...base, restored: false });
+    expect(migrating(d.store.root, T9)).toBe(true);
+    expect(migrating(d.store.root, T1)).toBe(true);
+    writeJournal(d.store.root, { ...base, restored: true });
+    expect(migrating(d.store.root, T9)).toBe(false);
+    expect(migrating(d.store.root, T1)).toBe(true);
+  });
+
+  test("a gone source recovers the replacement inbox before resetting to hold", async () => {
+    const { w, d, opts } = rolesWorld();
+    w.hc.terminals.set("t1", terminal());
+    d.store.setRole("lead", T1);
+    d.store.enqueue(T9, { at: w.clock, from: "cli", text: "hello" });
+    await moveInbox(d, T9, T1, opts());
+    writeJournal(d.store.root, {
+      name: "lead",
+      kind: "role",
+      phase: "rollback",
+      from: T9,
+      to: "hc",
+      at: 1,
+      newRef: T1,
+      restored: false,
+      cwd: "/neutral",
+    });
+
+    expect(await migrate(d, { role: "lead" }, opts())).toBe(3);
+    expect(d.store.queued(T9).map((m) => m.text)).toEqual(["hello"]);
+    expect(refText(d.store.roles().lead!)).toBe("hc:t9");
+    expect(readJournal(d.store.root, "lead")?.phase).toBe("hold");
+    expect(w.hc.terminals.has("t1")).toBe(false);
+
+    w.hc.terminals.set("t9", terminal());
+    expect(await migrate(d, { role: "lead" }, opts())).toBe(0);
+    expect(readJournal(d.store.root, "lead")).toBeUndefined();
+  });
+
+  test("an interrupted forward merge replays its .merging artifact", async () => {
+    const { w, d, opts } = rolesWorld();
+    d.store.enqueue(T9, { at: w.clock, from: "cli", text: "hello" });
+    renameSync(d.store.inboxPath(T9), `${d.store.inboxPath(T9)}.merging`);
+    writeFileSync(`${d.store.inboxPath(T9)}.forward`, "hc:t1\n");
+    await moveBack(d, T9, T1, opts());
+    expect(d.store.queued(T9).map((m) => m.text)).toEqual(["hello"]);
+  });
+
+  test("an inconclusive initial verification keeps the opened journal and both sessions", async () => {
+    const { w, d, lines, opts } = rolesWorld();
+    w.hc.knobs.getError = "unavailable";
+    expect(await migrate(d, { role: "lead" }, opts({ cwd: "/neutral" }))).toBe(3);
+    expect(readJournal(d.store.root, "lead")?.phase).toBe("opened");
+    expect(lines.at(-1)).toContain("probe failed for 3 min");
+    expect(w.hc.terminals.has("t1")).toBe(true);
+
+    delete w.hc.knobs.getError;
+    expect(await migrate(d, { role: "lead" }, opts())).toBe(0);
+    expect(lines.at(-1)).toContain("MIGRATED lead w1:p1 -> hc:t1");
+  });
+
+  test("a failed first loop lookup is retried within the startup window", async () => {
+    const { w, d, lines, opts } = rolesWorld();
+    w.hc.knobs.getErrorOnce = "unavailable";
+    expect(await migrate(d, { role: "hourly-loop" }, opts({ cwd: "/neutral" }))).toBe(0);
+    expect(lines.at(-1)).toContain("MIGRATED hourly-loop w1:p5 -> hc:t1");
   });
 });
