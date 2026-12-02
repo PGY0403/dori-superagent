@@ -24,6 +24,13 @@ describe("agent model gate", () => {
     expect(modelBeforePrompt(["omo", "--model", "a", "--model", "b", "prompt"])).toEqual({
       why: "conflicting --model",
     });
+    expect(modelBeforePrompt(["omo", "--model", "a", "--append-system-prompt", "p", "--model", "b"])).toEqual({
+      why: "conflicting --model",
+    });
+    expect(modelBeforePrompt(["omo", "--model", "a", "--append-system-prompt", "p", "--thinking", "high"])).toEqual({
+      value: "a",
+      why: "",
+    });
     expect(modelBeforePrompt(["omo", "--model", "a", "--model", "a", "prompt"])).toEqual({ value: "a", why: "" });
     expect(modelBeforePrompt(["omo", "--", "--model", "a"])).toEqual({ why: "no --model before the prompt" });
     expect(modelBeforePrompt(["omo", "--model", "a", "--", "--model", "b"])).toEqual({ value: "a", why: "" });
@@ -42,14 +49,22 @@ describe("agent model gate", () => {
     expect(agentModel(p)).toEqual({ why: "no --model before the prompt" });
   });
 
-  test("a whitespace-split prompt does not become a flag", () => {
+  test("a model after the system-prompt value is a real model option", () => {
     const p = probe([proc("omo", ["omo", "--append-system-prompt", "see", "--model", "wanted"])]);
-    expect(agentModel(p)).toEqual({ why: "no --model before the prompt" });
+    expect(agentModel(p)).toEqual({ value: "wanted", why: "" });
   });
 
   test("a foreground without preserved boundaries is refused", () => {
-    const p = { ...probe([proc("omo", ["omo", "--model", "m"])]), foregroundExact: false };
+    const p = {
+      ...probe([proc("omo", ["omo", "--append-system-prompt", "see", "--model", "wanted"])]),
+      foregroundExact: false,
+    };
     expect(agentModel(p)).toEqual({ why: "foreground argv not exact" });
+  });
+
+  test("a suffixed executable is not the reported agent", () => {
+    const p = probe([proc("omo-helper", ["omo-helper", "--model", "wanted"])]);
+    expect(agentModel(p)).toEqual({ why: "agent process not found" });
   });
 
   test("multiple agent processes and an unknown agent both fail closed", () => {

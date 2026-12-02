@@ -4,7 +4,14 @@ import { POLL_MS, type MigrateOpts, type Subject } from "./migrate-capture.ts";
 import { drainForward, moveBack, moveInbox } from "./migrate-inbox.ts";
 import { refText } from "./refs.ts";
 import { groupId } from "./runtime/group.ts";
-import { formatRef, openSession, type RuntimeKind, type SessionRef, type SessionRuntime } from "./runtime/types.ts";
+import {
+  formatRef,
+  openSession,
+  type Probe,
+  type RuntimeKind,
+  type SessionRef,
+  type SessionRuntime,
+} from "./runtime/types.ts";
 import { type MigrateJournal, removeJournal, writeJournal } from "./store-journal.ts";
 import type { Role } from "./store-types.ts";
 
@@ -30,18 +37,28 @@ async function open(d: Deps, s: Subject, j: MigrateJournal, command: string): Pr
 async function verify(d: Deps, ref: SessionRef, opts: MigrateOpts): Promise<string | undefined> {
   const rt = d.runtimes.for(ref);
   const deadline = d.now() + VERIFY_MS;
+  let lastError = "";
   for (;;) {
-    const probe = await rt.probe(ref);
-    const model = agentModel(probe);
-    if (probe.status === "idle" || probe.status === "working") {
-      if (opts.requireModel === undefined || model.value === opts.requireModel) return undefined;
+    let probe: Probe | undefined;
+    try {
+      probe = await rt.probe(ref);
+    } catch (err) {
+      lastError = err instanceof Error ? err.message : String(err);
     }
-    if (d.now() >= deadline) {
-      if (opts.requireModel !== undefined && (probe.status === "idle" || probe.status === "working")) {
-        if (model.value === opts.requireModel) return undefined;
-        return `model ${opts.requireModel} is not the replacement's effective --model (${model.why || `saw: ${model.value}`})`;
+    if (probe !== undefined) {
+      const model = agentModel(probe);
+      if (probe.status === "idle" || probe.status === "working") {
+        if (opts.requireModel === undefined || model.value === opts.requireModel) return undefined;
       }
-      return `never reached idle or working within 3 min (last: ${probe.status})`;
+      if (d.now() >= deadline) {
+        if (opts.requireModel !== undefined && (probe.status === "idle" || probe.status === "working")) {
+          if (model.value === opts.requireModel) return undefined;
+          return `model ${opts.requireModel} is not the replacement's effective --model (${model.why || `saw: ${model.value}`})`;
+        }
+        return `never reached idle or working within 3 min (last: ${probe.status})`;
+      }
+    } else if (d.now() >= deadline) {
+      return `probe failed for 3 min: ${lastError || "unknown error"}`;
     }
     await opts.sleep(POLL_MS);
   }

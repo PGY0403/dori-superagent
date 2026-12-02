@@ -186,6 +186,18 @@ describe("probe", () => {
     expect(err).toMatchObject({ kind: "unavailable", hint: "hint for unavailable" });
   });
 
+  test("malformed foreground argv is not exact", () => {
+    const p = parseProbe({
+      address: "t1",
+      state: "live",
+      status: { state: "idle", app: "omo" },
+      pid: 11,
+      foreground: { name: "omo", argv: ["omo", "--model", null, "wanted"], pid: 11 },
+    });
+    expect(p.foregroundExact).toBeUndefined();
+    expect(p.foreground).toEqual([{ name: "omo", argv: ["omo", "--model", "wanted"], pid: 11 }]);
+  });
+
   test("parseProbe reads hc's own get shape (the live bash terminal this host has)", () => {
     const live = {
       address: "t1",

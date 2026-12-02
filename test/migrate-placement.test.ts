@@ -3,7 +3,7 @@ import { parse } from "../src/cli-args.ts";
 import { migrate } from "../src/migrate.ts";
 import { runMigrate } from "../src/migrate-cli.ts";
 import { refText } from "../src/refs.ts";
-import { writeJournal } from "../src/store-journal.ts";
+import { readJournal, writeJournal } from "../src/store-journal.ts";
 import { href } from "./fake.ts";
 import { terminal } from "./fake-hc.ts";
 import { rolesWorld } from "./migrate-setup.ts";
@@ -74,7 +74,7 @@ describe("dori migrate: placement and model gates", () => {
         };
     };
     expect(await migrate(d, { role: "lead" }, opts({ cwd: "/neutral", requireModel: "gpt-6.2-sol:high" }))).toBe(3);
-    expect(lines[0]).toContain("no --model before the prompt");
+    expect(lines[0]).toContain("saw: other");
     expect(lines[0]).not.toContain("SECRET-PROMPT");
   });
 
@@ -161,6 +161,16 @@ describe("dori migrate: placement and model gates", () => {
     const run = resumed.w.hc.calls.find((args) => args[0] === "run")!;
     expect(run).toContain("/neutral");
     expect(run).toContain("space=총괄");
+  });
+
+  test("a probe that keeps failing rolls back and releases the hold", async () => {
+    const { w, d, lines, opts } = rolesWorld();
+    w.hc.knobs.getError = "unavailable";
+    expect(await migrate(d, { role: "lead" }, opts({ cwd: "/neutral" }))).toBe(3);
+    expect(lines[0]).toStartWith("MIGRATE_ROLLBACK lead hc:t1 probe failed for 3 min");
+    expect(refText(d.store.roles().lead!)).toBe("w1:p1");
+    expect(w.hc.terminals.size).toBe(0);
+    expect(readJournal(d.store.root, "lead")).toBeUndefined();
   });
 
   test("a retry with a journaled model rolls back on a mismatched model", async () => {

@@ -16,6 +16,11 @@ const text = (value: unknown): string | undefined => (typeof value === "string" 
 const num = (value: unknown): number | undefined =>
   typeof value === "number" && Number.isFinite(value) ? value : undefined;
 
+const argvExact = (value: unknown): boolean => {
+  const argv = rec(value)?.["argv"];
+  return Array.isArray(argv) && argv.every((a) => typeof a === "string");
+};
+
 function foregroundOf(value: unknown): ForegroundProcess | undefined {
   const fg = rec(value);
   const name = text(fg?.["name"]);
@@ -40,6 +45,7 @@ export function parseProbe(terminal: unknown): Probe {
   const t = rec(terminal) ?? {};
   if (t["state"] === "finished") return { status: "gone", shellInFront: false };
   const fg = foregroundOf(t["foreground"]);
+  const exact = argvExact(t["foreground"]);
   const foreground = fg === undefined ? undefined : [fg];
   const shellInFront = interactiveShellInFront(foreground);
   const status = statusWord(t["status"]) ?? (shellInFront ? "shell" : "unknown");
@@ -55,7 +61,7 @@ export function parseProbe(terminal: unknown): Probe {
     ...(cwd === undefined ? {} : { cwd }),
     shellInFront,
     ...(foreground === undefined ? {} : { foreground }),
-    ...(foreground === undefined ? {} : { foregroundExact: true }),
+    ...(foreground !== undefined && exact ? { foregroundExact: true } : {}),
   };
 }
 

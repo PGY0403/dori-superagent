@@ -1,4 +1,3 @@
-import { namesAgent } from "./runtime/foreground.ts";
 import type { Probe } from "./runtime/types.ts";
 
 const VALUE_FLAGS: ReadonlySet<string> = new Set([
@@ -26,7 +25,7 @@ export function modelBeforePrompt(argv: readonly string[]): ModelArg {
       if (a === "--model") i++;
       continue;
     }
-    if (a === "--append-system-prompt" || !a.startsWith("-")) break;
+    if (!a.startsWith("-")) break;
     if (VALUE_FLAGS.has(a)) i++;
   }
   return value === undefined ? { why: "no --model before the prompt" } : { value, why: "" };
@@ -34,16 +33,19 @@ export function modelBeforePrompt(argv: readonly string[]): ModelArg {
 
 export type AgentModel = ModelArg;
 
+const stem = (value: string): string => (value.split("/").pop() ?? value).toLowerCase().replace(/\.[^.]*$/, "");
+
 /**
- * The effective model of the one foreground process that names the reported agent. The argv must have preserved
- * boundaries; multiple candidates, a missing agent name, a non-exact argv, or a `--model` that only appears after the
- * prompt/terminator are all treated as unknown, never as a match.
+ * The effective model of the one foreground process whose executable is exactly the reported agent. The argv must have
+ * preserved boundaries; a helper, a suffixed executable, multiple candidates, a missing agent name, a non-exact argv,
+ * or a `--model` that only appears after the prompt/terminator are all unknown, never a match.
  */
 export function agentModel(probe: Probe): AgentModel {
   const agent = probe.agent;
   if (agent === undefined) return { why: "agent unknown" };
   if (probe.foregroundExact !== true) return { why: "foreground argv not exact" };
-  const named = (probe.foreground ?? []).filter((p) => namesAgent([p], agent));
+  const want = agent.toLowerCase();
+  const named = (probe.foreground ?? []).filter((p) => stem(p.argv[0] ?? p.name) === want);
   if (named.length === 0) return { why: "agent process not found" };
   if (named.length > 1) return { why: "agent process ambiguous" };
   return modelBeforePrompt(named[0]!.argv);
