@@ -16,6 +16,8 @@ export type MigrateJournal = {
   readonly from: SessionRef;
   readonly to: RuntimeKind;
   readonly newRef?: SessionRef;
+  /** Loops only: false when the terminal exists but its start command did not complete. */
+  readonly started?: boolean;
   readonly at: number;
   readonly briefPath?: string;
   /** Placement/verification requested at the first run, reused by a retry. */

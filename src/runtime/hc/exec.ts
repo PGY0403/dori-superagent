@@ -62,8 +62,11 @@ export async function hcCall(
   const full = ["--json", ...argv];
   const result = await exec("hc", full);
   if (result.code !== 0) {
+    const scrub = (s: string): string => (options.redact === undefined ? s : s.split(options.redact).join("<text>"));
     const shown = options.redact === undefined ? full : full.map((a) => (a === options.redact ? "<text>" : a));
-    throw errorOf(shown, result);
+    const clean =
+      options.redact === undefined ? result : { ...result, stdout: scrub(result.stdout), stderr: scrub(result.stderr) };
+    throw errorOf(shown, clean);
   }
   const text = result.stdout.trim();
   return text === "" ? {} : asRecord(JSON.parse(text));

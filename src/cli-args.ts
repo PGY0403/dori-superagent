@@ -72,7 +72,8 @@ export const valuesOf = (a: Args, f: string): string[] => a.flags.get(f) ?? [];
 export const rejectFlagValues = (a: Args, names: readonly string[]): void => {
   for (const name of names)
     for (const value of valuesOf(a, name))
-      if (value.startsWith("--")) throw new Refusal(`--${name} value looks like a flag: ${value}; use --${name}=VALUE`);
+      if (value.startsWith("--"))
+        throw new Refusal(`--${name} value looks like a flag: ${value}; values starting with -- are not supported`);
 };
 export const need = (v: string | undefined, what: string): string => {
   if (!v) throw new Refusal(`missing ${what}\n\n${USAGE}`);

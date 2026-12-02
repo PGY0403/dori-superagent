@@ -157,4 +157,15 @@ describe("hcCall", () => {
     expect(err.message).not.toContain("SECRET-LAUNCH");
     expect(err.argv).toEqual(["--json", "send", "t1", "--", "<text>"]);
   });
+
+  test("a failed call scrubs the command echoed in hc's stderr", async () => {
+    const secret = "omo --token SECRET-ECHO";
+    const exec = async () => ({ code: 5, stdout: "", stderr: `bad: ${secret}` });
+    const err = (await hcCall(exec, ["send", "t1", "--", secret], { redact: secret }).catch(
+      (e: unknown) => e,
+    )) as HcError;
+    expect(err.message).not.toContain("SECRET-ECHO");
+    expect(err.result.stderr).not.toContain("SECRET-ECHO");
+    expect(err.message).toContain("<text>");
+  });
 });

@@ -152,7 +152,7 @@ async function migrateName(
     ...(j?.space === undefined ? {} : { space: j.space }),
     ...(j?.requireModel === undefined ? {} : { requireModel: j.requireModel }),
   };
-  const done = await cleanupRollback(d, name, from, j, effective, sub);
+  const done = await cleanupRollback(d, name, j, effective, sub);
   if (done !== undefined) return done;
   // A same-runtime move is still a move when it changes the directory, the Doriterm space or the model gate.
   if (

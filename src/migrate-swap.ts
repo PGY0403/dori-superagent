@@ -1,22 +1,13 @@
 import type { Deps } from "./harness.ts";
-import { agentModel } from "./migrate-model.ts";
-import { POLL_MS, type MigrateOpts, type Subject } from "./migrate-capture.ts";
+import type { MigrateOpts, Subject } from "./migrate-capture.ts";
 import { drainForward, moveBack, moveInbox } from "./migrate-inbox.ts";
 import { loopReplacementWhy, replacementWhy } from "./migrate-replacement.ts";
+import { verify } from "./migrate-verify.ts";
 import { refText } from "./refs.ts";
 import { groupId } from "./runtime/group.ts";
-import {
-  formatRef,
-  openSession,
-  type Probe,
-  type RuntimeKind,
-  type SessionRef,
-  type SessionRuntime,
-} from "./runtime/types.ts";
+import { formatRef, openSession, type RuntimeKind, type SessionRef, type SessionRuntime } from "./runtime/types.ts";
 import { type MigrateJournal, removeJournal, writeJournal } from "./store-journal.ts";
 import type { Role } from "./store-types.ts";
-
-export const VERIFY_MS = 3 * 60_000;
 
 export const runtimeOf = (d: Deps, kind: RuntimeKind): SessionRuntime => d.runtimes.for({ runtime: kind, id: "" });
 
@@ -36,37 +27,6 @@ async function open(d: Deps, s: Subject, j: MigrateJournal, command: string): Pr
   const next: MigrateJournal = { ...opened, phase: "opened", newRef };
   writeJournal(d.store.root, next);
   return next;
-}
-
-/** Step (5): the new session's probe reaches idle or working within VERIFY_MS, polled every POLL_MS. When a model is
- * required, the agent process's effective --model must equal it before the switch; otherwise the migration rolls back. */
-async function verify(d: Deps, ref: SessionRef, opts: MigrateOpts): Promise<string | undefined> {
-  const rt = d.runtimes.for(ref);
-  const deadline = d.now() + VERIFY_MS;
-  for (;;) {
-    let probe: Probe | undefined;
-    try {
-      probe = await rt.probe(ref);
-    } catch {
-      probe = undefined;
-    }
-    if (probe !== undefined) {
-      const model = agentModel(probe);
-      if (probe.status === "idle" || probe.status === "working") {
-        if (opts.requireModel === undefined || model.value === opts.requireModel) return undefined;
-      }
-      if (d.now() >= deadline) {
-        if (opts.requireModel !== undefined && (probe.status === "idle" || probe.status === "working")) {
-          if (model.value === opts.requireModel) return undefined;
-          return `model ${opts.requireModel} is not the replacement's effective --model (${model.why || "mismatch"})`;
-        }
-        return `never reached idle or working within 3 min (last: ${probe.status})`;
-      }
-    } else if (d.now() >= deadline) {
-      return "probe failed for 3 min";
-    }
-    await opts.sleep(POLL_MS);
-  }
 }
 
 /** Attempt the close and report whether the runtime now confirms the session is gone; a failed close is retried. */
@@ -98,9 +58,10 @@ export async function swapAgent(d: Deps, s: Subject, j: MigrateJournal, command:
   if (j.phase === "opened") {
     const why = await verify(d, newRef, opts);
     if (why !== undefined) {
+      j = { ...j, phase: "rollback" };
+      writeJournal(d.store.root, j);
       await moveBack(d, j.from, newRef, opts);
       if (!(await closeForRollback(d, newRef))) {
-        j = { ...j, phase: "rollback" };
         writeJournal(d.store.root, j);
         s.setHold(false);
         opts.log(
@@ -108,8 +69,8 @@ export async function swapAgent(d: Deps, s: Subject, j: MigrateJournal, command:
         );
         return 3;
       }
-      removeJournal(d.store.root, s.name);
       s.setHold(false);
+      removeJournal(d.store.root, s.name);
       opts.log(`MIGRATE_ROLLBACK ${s.name} ${formatRef(newRef)} ${why}`);
       return 3;
     }
@@ -118,8 +79,13 @@ export async function swapAgent(d: Deps, s: Subject, j: MigrateJournal, command:
     j = { ...j, phase: "switched" };
     writeJournal(d.store.root, j);
   }
-  const why = await replacementWhy(d, newRef, j.requireModel ?? opts.requireModel);
-  if (why !== undefined) {
+  const check = await replacementWhy(d, newRef, j.requireModel ?? opts.requireModel);
+  if (!check.ok) {
+    if (check.unknown) {
+      writeJournal(d.store.root, j);
+      opts.log(`MIGRATE_INCOMPLETE ${s.name} ${formatRef(j.from)} -> ${formatRef(newRef)} ${check.why}; journal kept`);
+      return 3;
+    }
     const source = await d.runtimes
       .for(j.from)
       .probe(j.from)
@@ -127,24 +93,25 @@ export async function swapAgent(d: Deps, s: Subject, j: MigrateJournal, command:
     if (source === undefined || source.status === "gone") {
       writeJournal(d.store.root, j);
       opts.log(
-        `MIGRATE_INCOMPLETE ${s.name} ${formatRef(j.from)} -> ${formatRef(newRef)} ${why}; source is gone too, journal kept`,
+        `MIGRATE_INCOMPLETE ${s.name} ${formatRef(j.from)} -> ${formatRef(newRef)} ${check.why}; source is gone too, journal kept`,
       );
       return 3;
     }
+    j = { ...j, phase: "rollback" };
+    writeJournal(d.store.root, j);
     await moveBack(d, j.from, newRef, opts);
     s.switchTo(j.from);
     if (!(await closeForRollback(d, newRef))) {
-      j = { ...j, phase: "rollback" };
       writeJournal(d.store.root, j);
       s.setHold(false);
       opts.log(
-        `MIGRATE_ROLLBACK ${s.name} ${formatRef(newRef)} ${why}; replacement not confirmed gone, retry dori migrate to finish`,
+        `MIGRATE_ROLLBACK ${s.name} ${formatRef(newRef)} ${check.why}; replacement not confirmed gone, retry dori migrate to finish`,
       );
       return 3;
     }
-    removeJournal(d.store.root, s.name);
     s.setHold(false);
-    opts.log(`MIGRATE_ROLLBACK ${s.name} ${formatRef(newRef)} ${why}; ${refText(j.from)} restored`);
+    removeJournal(d.store.root, s.name);
+    opts.log(`MIGRATE_ROLLBACK ${s.name} ${formatRef(newRef)} ${check.why}; ${refText(j.from)} restored`);
     return 3;
   }
   if (!(await closeForRollback(d, j.from))) {
@@ -187,46 +154,70 @@ export async function swapLoop(d: Deps, role: Role, j: MigrateJournal, cwd: stri
       group,
       ...(opts.space === undefined ? {} : { space: opts.space }),
     } as const;
-    j = {
-      ...j,
-      phase: "opened",
-      newRef: await openSession(rt, spec, command, (ref) => {
-        writeJournal(d.store.root, { ...j, phase: "opened", newRef: ref });
-      }),
-    };
+    const newRef = await openSession(rt, spec, command, (ref) => {
+      writeJournal(d.store.root, { ...j, phase: "opened", newRef: ref, started: false });
+    });
+    j = { ...j, phase: "opened", newRef, started: true };
     writeJournal(d.store.root, j);
   }
   const newRef = j.newRef as SessionRef;
-  if (j.phase === "opened") {
-    d.store.setRole(role, newRef);
-    j = { ...j, phase: "switched" };
-    writeJournal(d.store.root, j);
+  if (j.phase === "opened" && j.started !== true) {
+    if (!(await closeForRollback(d, newRef))) {
+      writeJournal(d.store.root, j);
+      opts.log(`MIGRATE_INCOMPLETE ${role} ${formatRef(newRef)}: start did not complete; retry dori migrate`);
+      return 3;
+    }
+    const reset: MigrateJournal = {
+      name: j.name,
+      kind: j.kind,
+      phase: "hold",
+      from: j.from,
+      to: j.to,
+      at: j.at,
+      ...(j.cwd === undefined ? {} : { cwd: j.cwd }),
+      ...(j.space === undefined ? {} : { space: j.space }),
+    };
+    writeJournal(d.store.root, reset);
+    opts.log(`MIGRATE_INCOMPLETE ${role}: replacement did not start; retry dori migrate`);
+    return 3;
   }
-  const why = await loopReplacementWhy(d, newRef);
-  if (why !== undefined) {
+  const check = await loopReplacementWhy(d, newRef);
+  if (!check.ok) {
+    if (check.unknown) {
+      writeJournal(d.store.root, j);
+      opts.log(`MIGRATE_INCOMPLETE ${role} ${formatRef(j.from)} -> ${formatRef(newRef)} ${check.why}; journal kept`);
+      return 3;
+    }
     const source = await d.runtimes
       .for(j.from)
       .probe(j.from)
       .catch(() => undefined);
-    if (source !== undefined && source.status !== "gone") d.store.setRole(role, j.from);
+    const sourceLive = source !== undefined && source.status !== "gone";
+    j = { ...j, phase: "rollback" };
+    writeJournal(d.store.root, j);
+    if (sourceLive) d.store.setRole(role, j.from);
     if (!(await closeForRollback(d, newRef))) {
-      j = { ...j, phase: "rollback" };
       writeJournal(d.store.root, j);
       opts.log(
-        `MIGRATE_ROLLBACK ${role} ${formatRef(newRef)} ${why}; replacement not confirmed gone, retry dori migrate to finish`,
+        `MIGRATE_ROLLBACK ${role} ${formatRef(newRef)} ${check.why}; replacement not confirmed gone, retry dori migrate to finish`,
       );
       return 3;
     }
-    if (source === undefined || source.status === "gone") {
+    if (!sourceLive) {
       writeJournal(d.store.root, j);
       opts.log(
-        `MIGRATE_INCOMPLETE ${role} ${formatRef(j.from)} -> ${formatRef(newRef)} ${why}; source is gone too, journal kept`,
+        `MIGRATE_INCOMPLETE ${role} ${formatRef(j.from)} -> ${formatRef(newRef)} ${check.why}; source is gone too, journal kept`,
       );
       return 3;
     }
     removeJournal(d.store.root, role);
-    opts.log(`MIGRATE_ROLLBACK ${role} ${formatRef(newRef)} ${why}; ${refText(j.from)} restored`);
+    opts.log(`MIGRATE_ROLLBACK ${role} ${formatRef(newRef)} ${check.why}; ${refText(j.from)} restored`);
     return 3;
+  }
+  if (j.phase === "opened") {
+    d.store.setRole(role, newRef);
+    j = { ...j, phase: "switched" };
+    writeJournal(d.store.root, j);
   }
   if (!(await closeForRollback(d, j.from))) {
     writeJournal(d.store.root, j);
