@@ -15,6 +15,7 @@ import { runMigrate } from "./migrate.ts";
 import { refText } from "./refs.ts";
 import { ConfigError as RuntimeConfigError, RuntimeChoiceError } from "./runtime/select.ts";
 import { parseRef } from "./runtime/types.ts";
+import { requirePlacement } from "./placement.ts";
 import type { Role } from "./store-types.ts";
 
 const COMMANDS = new Set([
@@ -77,7 +78,9 @@ export async function main(argv: readonly string[], d: Deps = defaultDeps()): Pr
     case "start": {
       const cwd = one(a, "cwd");
       const workspace = one(a, "workspace");
-      const lane = await startLane(d, need(x, "lane key"), need(one(a, "brief"), "--brief"), {
+      const brief = need(one(a, "brief"), "--brief");
+      requirePlacement(brief);
+      const lane = await startLane(d, need(x, "lane key"), brief, {
         ...(cwd !== undefined ? { cwd } : {}),
         ...(workspace !== undefined ? { group: workspace } : {}),
       });

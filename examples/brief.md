@@ -1,5 +1,7 @@
 # Lane brief: fix-flaky-login
 
+Placement: web
+
 Goal: the login test in tests/auth/login.test.ts fails about 1 run in 20. Find why and fix the cause, not the symptom.
 
 Inputs: CI runs of the last week; the test file; src/auth/session.ts.

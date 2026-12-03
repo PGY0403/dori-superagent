@@ -2,6 +2,7 @@ import { appendFileSync, copyFileSync, existsSync, rmSync, statSync, writeFileSy
 import { createHash } from "node:crypto";
 import { resolve } from "node:path";
 import { KEY_RE, reservedKey, type Deps } from "./harness.ts";
+import { placementProblem } from "./placement.ts";
 import { Refusal } from "./refusal.ts";
 import type { Item } from "./store-types.ts";
 
@@ -108,7 +109,7 @@ export async function backlogImport(
   repo: string,
   label = "dori",
   cwd?: string,
-): Promise<{ added: string[]; capped: boolean }> {
+): Promise<{ added: string[]; needsPlacement: string[]; capped: boolean }> {
   if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) throw new Refusal(`repo must look like owner/repo, got ${repo}`);
   const r = await d.exec("gh", [
     "issue",
@@ -127,6 +128,7 @@ export async function backlogImport(
   if (r.code !== 0) throw new Error(`gh issue list failed: ${(r.stderr || r.stdout).trim()}`);
   const known = new Set(d.store.items().map((i) => i.source));
   const added: string[] = [];
+  const needsPlacement: string[] = [];
   const issues = JSON.parse(r.stdout) as Issue[];
   for (const issue of issues) {
     const source = `${repo}#${issue.number}`;
@@ -137,11 +139,13 @@ export async function backlogImport(
     const clash = d.store.item(id);
     if (clash && clash.source !== source)
       throw new Refusal(`import id ${id} for ${source} is already used by ${clash.source ?? "a hand-added item"}`);
+    const text = `# ${issue.title}\n\nSource: https://github.com/${repo}/issues/${issue.number}\n\n${issue.body}\n`;
+    if (placementProblem(text)) {
+      needsPlacement.push(source);
+      continue;
+    }
     const brief = d.store.loopPath(`import-${id}.md`);
-    writeFileSync(
-      brief,
-      `# ${issue.title}\n\nSource: https://github.com/${repo}/issues/${issue.number}\n\n${issue.body}\n`,
-    );
+    writeFileSync(brief, text);
     backlogAdd(d, id, brief, {
       title: issue.title,
       ...(cwd !== undefined ? { cwd } : {}),
@@ -154,5 +158,5 @@ export async function backlogImport(
     rmSync(brief, { force: true });
     added.push(id);
   }
-  return { added, capped: issues.length >= IMPORT_LIMIT };
+  return { added, needsPlacement, capped: issues.length >= IMPORT_LIMIT };
 }
